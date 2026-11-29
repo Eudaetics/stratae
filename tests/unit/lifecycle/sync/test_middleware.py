@@ -64,7 +64,7 @@ class _Failed(LookupError):
 def _recording(log: list[str], name: str):
     """Return a middleware recording its entry, whether the scope was active, and its exit."""
 
-    def middleware(scope: Scope) -> Generator[None, None, None]:
+    def middleware(scope: Scope) -> Generator[None]:
         log.append(f"enter {name} active={scope.is_active()}")
         try:
             yield
@@ -80,7 +80,7 @@ def _resource(scope: Scope, log: list[str]):
     """Return a cached resource that records when it's entered and closed."""
 
     @scope.cache()
-    def resource() -> Generator[str, None, None]:
+    def resource() -> Generator[str]:
         log.append("resource entered")
         try:
             yield "resource"
@@ -130,7 +130,7 @@ def test_middleware_can_use_cached_functions_on_entry():
     # Arrange
     made: list[int] = []
 
-    def warm(scope: Scope) -> Generator[None, None, None]:
+    def warm(scope: Scope) -> Generator[None]:
         made.append(cached())
         yield
 
@@ -205,7 +205,7 @@ def test_exit_sees_failed_commit():
     scope = Scope("work", middleware=(_recording(log, "middleware"),))
 
     @scope.cache()
-    def transaction() -> Generator[str, None, None]:
+    def transaction() -> Generator[str]:
         yield "transaction"
         raise _Failed
 
@@ -230,7 +230,7 @@ def test_refusing_middleware_ends_activation():
     # Arrange
     log: list[str] = []
 
-    def refuse(scope: Scope) -> Generator[None, None, None]:
+    def refuse(scope: Scope) -> Generator[None]:
         resource()
         raise _Refused
         yield  # unreachable, but makes this a generator
@@ -265,7 +265,7 @@ def test_refused_activation_releases_parent():
     """
 
     # Arrange
-    def refuse(scope: Scope) -> Generator[None, None, None]:
+    def refuse(scope: Scope) -> Generator[None]:
         raise _Refused
         yield  # unreachable, but makes this a generator
 
@@ -306,7 +306,7 @@ def test_exit_cannot_swallow_activation_error():
     """
 
     # Arrange
-    def swallow(scope: Scope) -> Generator[None, None, None]:
+    def swallow(scope: Scope) -> Generator[None]:
         with suppress(_Failed):
             yield
 
@@ -335,7 +335,7 @@ def test_swallowing_base_exception_raises_it_again():
     """
 
     # Arrange
-    def swallow_all(scope: Scope) -> Generator[None, None, None]:
+    def swallow_all(scope: Scope) -> Generator[None]:
         try:
             yield
         except BaseException:
@@ -349,12 +349,12 @@ def test_swallowing_base_exception_raises_it_again():
     assert not scope.is_active()
 
 
-def _never_yields(scope: Scope) -> Generator[None, None, None]:
+def _never_yields(scope: Scope) -> Generator[None]:
     return
     yield
 
 
-def _yields_twice(scope: Scope) -> Generator[None, None, None]:
+def _yields_twice(scope: Scope) -> Generator[None]:
     try:
         yield
     finally:
@@ -424,7 +424,7 @@ def test_error_raised_on_exit_after_clean_activation_propagates():
     """
 
     # Arrange
-    def fail_on_exit(scope: Scope) -> Generator[None, None, None]:
+    def fail_on_exit(scope: Scope) -> Generator[None]:
         yield
         raise _Refused
 
@@ -445,7 +445,7 @@ def test_error_raised_on_exit_replaces_activation_error():
     """
 
     # Arrange
-    def translate(scope: Scope) -> Generator[None, None, None]:
+    def translate(scope: Scope) -> Generator[None]:
         try:
             yield
         except _Failed as error:
@@ -503,7 +503,7 @@ def test_uncallable_middleware_refused():
         Scope("work", middleware=(None,))  # pyright: ignore[reportArgumentType]
 
 
-async def _async_generator(scope: Any) -> AsyncGenerator[None, None]:
+async def _async_generator(scope: Any) -> AsyncGenerator[None]:
     await asyncio.sleep(0)
     yield
 

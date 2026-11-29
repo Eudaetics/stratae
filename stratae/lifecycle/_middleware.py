@@ -21,33 +21,29 @@ from stratae.lifecycle._stack import (
 from stratae.lifecycle.exceptions import MiddlewareError
 from stratae.middleware import MiddlewareKindError
 
-type SyncLayer[Scope] = tuple[
-    Callable[[Scope], Generator[object, None, None]], Literal[False], SyncExit
-]
+type SyncLayer[Scope] = tuple[Callable[[Scope], Generator[object]], Literal[False], SyncExit]
 """A generator function middleware, flagged as sync, and its exit."""
 
-type AsyncLayer[Scope] = tuple[
-    Callable[[Scope], AsyncGenerator[object, None]], Literal[True], AsyncExit
-]
+type AsyncLayer[Scope] = tuple[Callable[[Scope], AsyncGenerator[object]], Literal[True], AsyncExit]
 """An async generator function middleware, flagged as async, and its exit."""
 
 
 def _gives_generator[Scope](
-    item: Callable[[Scope], Generator[object, None, None] | AsyncGenerator[object, None]],
-) -> TypeGuard[Callable[[Scope], Generator[object, None, None]]]:
+    item: Callable[[Scope], Generator[object] | AsyncGenerator[object]],
+) -> TypeGuard[Callable[[Scope], Generator[object]]]:
     """Whether calling `item` gives a generator, as its code says."""
     return call_result(item).gives is Gives.GENERATOR
 
 
 def _gives_async_generator[Scope](
-    item: Callable[[Scope], Generator[object, None, None] | AsyncGenerator[object, None]],
-) -> TypeGuard[Callable[[Scope], AsyncGenerator[object, None]]]:
+    item: Callable[[Scope], Generator[object] | AsyncGenerator[object]],
+) -> TypeGuard[Callable[[Scope], AsyncGenerator[object]]]:
     """Whether calling `item` gives an async generator, as its code says."""
     return call_result(item).gives is Gives.ASYNC_GENERATOR
 
 
 def sync_layers[Scope](
-    middleware: tuple[Callable[[Scope], Generator[object, None, None]], ...], owner: str
+    middleware: tuple[Callable[[Scope], Generator[object]], ...], owner: str
 ) -> tuple[SyncLayer[Scope], ...]:
     """
     Return each of a sync scope's middleware with its exit.
@@ -63,9 +59,7 @@ def sync_layers[Scope](
 
 
 def async_layers[Scope](
-    middleware: tuple[
-        Callable[[Scope], Generator[object, None, None] | AsyncGenerator[object, None]], ...
-    ],
+    middleware: tuple[Callable[[Scope], Generator[object] | AsyncGenerator[object]], ...],
     owner: str,
 ) -> tuple[SyncLayer[Scope] | AsyncLayer[Scope], ...]:
     """
@@ -129,7 +123,7 @@ def _leaving(middleware: object, asynchronous: bool) -> SyncExit:
 def _leaving_async(middleware: object) -> AsyncExit:
     """Return the exit for a middleware's async generator, as {py:func}`_leaving` does."""
 
-    async def leave(gen: AsyncGenerator[object, None], exc: BaseException | None) -> bool:
+    async def leave(gen: AsyncGenerator[object], exc: BaseException | None) -> bool:
         if await exit_async_generator(gen, exc) and exc is not None:
             _refuse_swallow(exc, middleware, _cancelling())
         return False

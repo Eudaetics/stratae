@@ -216,7 +216,7 @@ async def test_lifecycle_inject_async_gen_with_multiple_exceptions(
     @inject
     async def get_one(
         db: Annotated[SimpleObject, Depends(SimpleObject)],
-    ) -> AsyncGenerator[SimpleObject, None]:
+    ) -> AsyncGenerator[SimpleObject]:
         try:
             await asyncio.sleep(0)
             yield SimpleObject()
@@ -229,7 +229,7 @@ async def test_lifecycle_inject_async_gen_with_multiple_exceptions(
     @inject
     async def get_two(
         db: Annotated[SimpleObject, Depends(SimpleObject)],
-    ) -> AsyncGenerator[SimpleObject, None]:
+    ) -> AsyncGenerator[SimpleObject]:
         try:
             await asyncio.sleep(0)
             yield SimpleObject()

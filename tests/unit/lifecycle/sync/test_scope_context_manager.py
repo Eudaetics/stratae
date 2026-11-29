@@ -41,7 +41,7 @@ def test_with_scope_closes_entered_resources():
     events: list[str] = []
 
     @scope.cache()
-    def get_value() -> Generator[int, None, None]:
+    def get_value() -> Generator[int]:
         yield 1
         events.append("closed")
 
@@ -122,7 +122,7 @@ def test_deactivate_returns_whether_exception_was_suppressed():
     scope = Scope("request")
 
     @scope.cache()
-    def get_value() -> Generator[int, None, None]:
+    def get_value() -> Generator[int]:
         with suppress(ValueError):
             yield 1
 

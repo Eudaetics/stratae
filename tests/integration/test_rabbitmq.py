@@ -709,7 +709,7 @@ async def test_cancelled_scoped_delivery_is_redelivered(broker: _Broker):
     events = _Log[str]()
 
     @scope.cache()
-    async def get_transaction() -> AsyncGenerator[None, None]:
+    async def get_transaction() -> AsyncGenerator[None]:
         await asyncio.sleep(0)
         try:
             yield

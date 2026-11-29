@@ -20,7 +20,7 @@ from stratae.lifecycle._stack import enter_generator, exit_generator
 from stratae.lifecycle.exceptions import AsyncInSyncScopeError, ScopeInactiveError
 from stratae.lifecycle.scope import AsyncScope, Scope
 
-type Body = Callable[[list[str]], Generator[Any, None, None]]
+type Body = Callable[[list[str]], Generator[Any]]
 
 
 def _clean() -> Body:
@@ -312,7 +312,7 @@ def test_decorator_without_wraps_is_cached_as_its_return_value():
     def generator():
         yield "value"
 
-    def hide() -> Generator[str, None, None]:
+    def hide() -> Generator[str]:
         return generator()
 
     scope = Scope("request")
@@ -326,7 +326,7 @@ def test_decorator_without_wraps_is_cached_as_its_return_value():
     assert isinstance(value, Generator)
 
 
-async def _async_generator() -> AsyncGenerator[str, None]:
+async def _async_generator() -> AsyncGenerator[str]:
     await asyncio.sleep(0)
     yield "value"
 
@@ -400,7 +400,7 @@ def test_sync_scope_caches_a_decorator_that_runs_an_async_generator():
     # Arrange
     runs: list[int] = []
 
-    async def generator() -> AsyncGenerator[str, None]:
+    async def generator() -> AsyncGenerator[str]:
         await asyncio.sleep(0)
         runs.append(1)
         yield "value"
@@ -432,7 +432,7 @@ def test_generator_call_object_is_entered():
 
     # Arrange
     class Resource:
-        def __call__(self) -> Generator[str, None, None]:
+        def __call__(self) -> Generator[str]:
             yield "value"
 
     scope = Scope("request")
@@ -459,7 +459,7 @@ def test_sync_scope_refuses_returned_async_generator():
     def generator():
         yield "value"
 
-    async def other() -> AsyncGenerator[str, None]:
+    async def other() -> AsyncGenerator[str]:
         await asyncio.sleep(0)
         yield "other"
 

@@ -1936,7 +1936,7 @@ def _scoped_resource(
     opened = count(1)
 
     @scope.cache()
-    async def get_resource() -> AsyncGenerator[int, None]:
+    async def get_resource() -> AsyncGenerator[int]:
         await asyncio.sleep(0)
         n = next(opened)
         events.append(f"open {n}")

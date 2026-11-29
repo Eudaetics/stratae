@@ -119,8 +119,8 @@ class AsyncCacheDecorator(_CacheDecorator):
 
     @overload
     def __call__[**P, Value](
-        self, func: Callable[P, AsyncGenerator[Value, None]]
-    ) -> Cached[P, Awaitable[Value], AsyncGenerator[Value, None]]: ...
+        self, func: Callable[P, AsyncGenerator[Value]]
+    ) -> Cached[P, Awaitable[Value], AsyncGenerator[Value]]: ...
 
     @overload
     def __call__[**P, Value](

@@ -748,7 +748,7 @@ class _Recorded:
     def __init__(self, log: list[str]) -> None:
         self.log = log
 
-    def __await__(self) -> Generator[None, None, None]:
+    def __await__(self) -> Generator[None]:
         yield
         self.log.append("awaited")
 
