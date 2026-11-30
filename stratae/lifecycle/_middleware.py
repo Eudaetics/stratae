@@ -8,8 +8,8 @@ activation's error. Each middleware's exit is built once, with the scope.
 """
 
 import asyncio
-from collections.abc import AsyncGenerator, Callable, Generator
-from typing import Literal, NoReturn, TypeGuard
+from collections.abc import AsyncGenerator, Generator
+from typing import Literal, NoReturn, Protocol, TypeIs
 
 from stratae.callables import Gives, call_result
 from stratae.lifecycle._stack import (
@@ -21,29 +21,54 @@ from stratae.lifecycle._stack import (
 from stratae.lifecycle.exceptions import MiddlewareError
 from stratae.middleware import MiddlewareKindError
 
-type SyncLayer[Scope] = tuple[Callable[[Scope], Generator[object]], Literal[False], SyncExit]
+
+class GeneratorFn[Scope](Protocol):
+    """A generator function given the scope: a sync middleware."""
+
+    def __call__(self, scope: Scope, /) -> Generator[object]:
+        """Return the generator, to be entered around an activation."""
+        ...
+
+
+class AsyncGeneratorFn[Scope](Protocol):
+    """An async generator function given the scope: an async middleware."""
+
+    def __call__(self, scope: Scope, /) -> AsyncGenerator[object]:
+        """Return the async generator, to be entered around an activation."""
+        ...
+
+
+type SyncLayer[Scope] = tuple[GeneratorFn[Scope], Literal[False], SyncExit]
 """A generator function middleware, flagged as sync, and its exit."""
 
-type AsyncLayer[Scope] = tuple[Callable[[Scope], AsyncGenerator[object]], Literal[True], AsyncExit]
+type AsyncLayer[Scope] = tuple[AsyncGeneratorFn[Scope], Literal[True], AsyncExit]
 """An async generator function middleware, flagged as async, and its exit."""
 
 
 def _gives_generator[Scope](
-    item: Callable[[Scope], Generator[object] | AsyncGenerator[object]],
-) -> TypeGuard[Callable[[Scope], Generator[object]]]:
-    """Whether calling `item` gives a generator, as its code says."""
+    item: GeneratorFn[Scope] | AsyncGeneratorFn[Scope],
+) -> TypeIs[GeneratorFn[Scope]]:
+    """
+    Whether calling `item` gives a generator, as its code says.
+
+    False for a callable that only returns one, such as a lambda: a scope refuses it.
+    """
     return call_result(item).gives is Gives.GENERATOR
 
 
 def _gives_async_generator[Scope](
-    item: Callable[[Scope], Generator[object] | AsyncGenerator[object]],
-) -> TypeGuard[Callable[[Scope], AsyncGenerator[object]]]:
-    """Whether calling `item` gives an async generator, as its code says."""
+    item: GeneratorFn[Scope] | AsyncGeneratorFn[Scope],
+) -> TypeIs[AsyncGeneratorFn[Scope]]:
+    """
+    Whether calling `item` gives an async generator, as its code says.
+
+    False for a callable that only returns one, such as a lambda: a scope refuses it.
+    """
     return call_result(item).gives is Gives.ASYNC_GENERATOR
 
 
 def sync_layers[Scope](
-    middleware: tuple[Callable[[Scope], Generator[object]], ...], owner: str
+    middleware: tuple[GeneratorFn[Scope], ...], owner: str
 ) -> tuple[SyncLayer[Scope], ...]:
     """
     Return each of a sync scope's middleware with its exit.
@@ -59,7 +84,7 @@ def sync_layers[Scope](
 
 
 def async_layers[Scope](
-    middleware: tuple[Callable[[Scope], Generator[object] | AsyncGenerator[object]], ...],
+    middleware: tuple[GeneratorFn[Scope] | AsyncGeneratorFn[Scope], ...],
     owner: str,
 ) -> tuple[SyncLayer[Scope] | AsyncLayer[Scope], ...]:
     """
