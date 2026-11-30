@@ -30,7 +30,7 @@ Equality:
 """
 
 from types import NoneType
-from typing import Any, Literal, cast
+from typing import Any, cast
 
 import pytest
 
@@ -382,7 +382,7 @@ def test_hash_is_made_once(build: Any) -> None:
     assert _schema_hashes == [_CountedSchema]
 
 
-class _Command(Request[_OrderPlaced, None, Literal[False]]):
+class _Command(Request[_OrderPlaced]):
     """A subclass of Request, which a bus may be given its own dispatcher for."""
 
 

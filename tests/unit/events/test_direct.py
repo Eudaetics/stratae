@@ -207,7 +207,7 @@ def _gather_replies[S, R](
     return [handler(message) for handler in handlers.sync]
 
 
-class _Command(Request[_BookQuery, _BookResult, Literal[False]]):
+class _Command(Request[_BookQuery, _BookResult]):
     """A subclass of a supported pattern, with no dispatcher of its own."""
 
     __slots__ = ()

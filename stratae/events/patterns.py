@@ -7,6 +7,10 @@ An event pairs a payload schema with a dispatch pattern, independent of any bus.
 A `Request` without a `reply` type is a command, replying `None`. Without a schema, an event
 carries no payload and binds to a zero-argument callable.
 
+An annotation names only what isn't the default. An event with a payload is written
+`PubSub[OrderPlaced]` or `Request[PlaceOrder, Order]`, and a command `Request[ArchiveLogs]`.
+A payload-less event spells out its signal flag, as in `PubSub[NoPayload, Literal[True]]`.
+
 Events are immutable data, compared by value. Two separately built events with the same
 pattern, name, payload type and reply type are equal and share a hash. A bus matches them as
 one event, so a handler registered through one receives emits through the other.
@@ -113,14 +117,15 @@ class Immutable:
 
 
 @dataclass(init=False, slots=True)
-class Request[Payload, Reply, Signal: bool](Immutable):
+class Request[Payload, Reply = None, Signal: bool = Literal[False]](Immutable):
     """
     Request/reply event: exactly one responder, whose `reply` the emitter receives.
 
     Immutable once constructed. Compares and hashes by its class, name, payload type and reply
-    type. `Signal` is a type-only parameter marking a payload-less event. `emit_returns` and
-    `handler_returns` both hold the reply type: they carry it for buses and adapters; read it
-    as `reply`.
+    type. `Signal` is a type-only parameter marking a payload-less event. `Reply` defaults to
+    `None`, for a command, and `Signal` to `Literal[False]`, for an event with a payload.
+    `emit_returns` and `handler_returns` both hold the reply type: they carry it for buses and
+    adapters; read it as `reply`.
     """
 
     name: str
@@ -142,7 +147,7 @@ class Request[Payload, Reply, Signal: bool](Immutable):
     ) -> None: ...
     @overload
     def __init__[SchemaType](
-        self: "Request[SchemaType, None, Literal[False]]",
+        self: "Request[SchemaType]",
         schema: type[SchemaType],
         *,
         name: str | None = None,
@@ -150,7 +155,7 @@ class Request[Payload, Reply, Signal: bool](Immutable):
     ) -> None: ...
     @overload
     def __init__[SchemaType, ReplyType](
-        self: "Request[SchemaType, ReplyType, Literal[False]]",
+        self: "Request[SchemaType, ReplyType]",
         schema: type[SchemaType],
         *,
         name: str | None = None,
@@ -194,7 +199,7 @@ class Request[Payload, Reply, Signal: bool](Immutable):
 
 
 @dataclass(init=False, slots=True)
-class PubSub[Payload, Signal: bool](Immutable):
+class PubSub[Payload, Signal: bool = Literal[False]](Immutable):
     """
     Fire-and-forget event: every handler runs, and returns `None`.
 
@@ -203,7 +208,8 @@ class PubSub[Payload, Signal: bool](Immutable):
     to it, and a type checker flags one that returns a value.
 
     Immutable once constructed. Compares and hashes by its class, name and payload type.
-    `Signal` is a type-only parameter marking a payload-less event.
+    `Signal` is a type-only parameter marking a payload-less event. It defaults to
+    `Literal[False]`, for an event with a payload.
     """
 
     name: str
@@ -219,7 +225,7 @@ class PubSub[Payload, Signal: bool](Immutable):
     def __init__(self: "PubSub[NoPayload, Literal[True]]", *, name: str) -> None: ...
     @overload
     def __init__[SchemaType](
-        self: "PubSub[SchemaType, Literal[False]]",
+        self: "PubSub[SchemaType]",
         schema: type[SchemaType],
         *,
         name: str | None = None,

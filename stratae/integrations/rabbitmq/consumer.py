@@ -267,7 +267,7 @@ class RabbitMQConsumer:
     @overload
     def handle[Payload](
         self,
-        event: PubSub[Payload, Literal[False]],
+        event: PubSub[Payload],
         fn: Callable[[Payload], _Returns],
         *,
         config: RabbitMQConsumeConfig,
@@ -278,7 +278,7 @@ class RabbitMQConsumer:
     @overload
     def handle[Payload](
         self,
-        event: PubSub[Payload, Literal[False]],
+        event: PubSub[Payload],
         fn: None = None,
         *,
         config: RabbitMQConsumeConfig,

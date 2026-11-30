@@ -9,6 +9,8 @@ This test suite verifies the following behaviors:
 Event patterns:
 - Constructors infer the payload type, reply type and signal flag.
 - A request without a reply type replies None.
+- An annotation without a reply type is a command, and without a signal flag an event with a
+  payload, refusing a payload-less event.
 
 DirectBus:
 - emit and bound callables return a request's reply type, and None for pub/sub.
@@ -124,11 +126,32 @@ def test_constructors_infer_event_types() -> None:
     Then: Each carries its payload type, reply type and signal flag
     """
     # Assert
+    assert_type(_place_order, Request[_PlaceOrder, _Order])
+    assert_type(_cancel_order, Request[_PlaceOrder])
+    assert_type(_order_placed, PubSub[_OrderPlaced])
+    assert_type(_ping, Request[NoPayload, str, Literal[True]])
+    assert_type(_heartbeat, PubSub[NoPayload, Literal[True]])
+
+
+def test_annotations_default_to_payload_events() -> None:
+    """
+    Pattern annotations should default to an event with a payload, and a request to a command.
+
+    Given: Request and PubSub events with payloads, and payload-less ones
+    When: They're checked against annotations that leave out the defaulted parameters
+    Then: Those annotations are the fully spelled types, and refuse a payload-less event
+    """
+    # Act
     assert_type(_place_order, Request[_PlaceOrder, _Order, Literal[False]])
     assert_type(_cancel_order, Request[_PlaceOrder, None, Literal[False]])
     assert_type(_order_placed, PubSub[_OrderPlaced, Literal[False]])
-    assert_type(_ping, Request[NoPayload, str, Literal[True]])
-    assert_type(_heartbeat, PubSub[NoPayload, Literal[True]])
+    ping: Request[NoPayload, str] = _ping  # pyright: ignore[reportAssignmentType]
+    heartbeat: PubSub[NoPayload] = _heartbeat  # pyright: ignore[reportAssignmentType]
+
+    # Assert
+    assert _cancel_order.reply is type(None)
+    assert ping.is_signal
+    assert heartbeat.is_signal
 
 
 def test_patterns_satisfy_event_type() -> None:

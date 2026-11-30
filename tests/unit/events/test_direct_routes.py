@@ -15,7 +15,7 @@ DirectBus and AsyncDirectBus (routes):
 
 from collections.abc import Callable
 from inspect import isawaitable
-from typing import Any, Literal
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
@@ -32,7 +32,7 @@ _looked_up: list[str] = []
 """Records each time a _Counted event is hashed or compared."""
 
 
-class _Counted(PubSub[_Placed, Literal[False]]):
+class _Counted(PubSub[_Placed]):
     """A PubSub event recording each time it's hashed or compared, as a lookup would."""
 
     __slots__ = ()

@@ -593,7 +593,7 @@ class OutboxProducer[Target]:
     @overload
     def bind[**P, Payload](
         self,
-        event: PubSub[Payload, Literal[False]],
+        event: PubSub[Payload],
         *,
         factory: Callable[P, Payload] | Callable[P, Awaitable[Payload]],
         config: OutboxConfig[Target],
@@ -611,7 +611,7 @@ class OutboxProducer[Target]:
     @overload
     def bind[Payload](
         self,
-        event: PubSub[Payload, Literal[False]],
+        event: PubSub[Payload],
         *,
         factory: None = None,
         config: OutboxConfig[Target],
