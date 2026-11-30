@@ -1,6 +1,6 @@
 # Stratae
 
-A developer toolkit for Python 3.12+, not a framework: dependency injection, lifecycle-scoped caching/cleanup, and event handling. Each piece is simple enough to use alone, or compose them together to build features like A/B testing, feature flags, or multi-tenancy.
+A developer toolkit for Python 3.13+, not a framework: dependency injection, lifecycle-scoped caching/cleanup, and event handling. Each piece is simple enough to use alone, or compose them together to build features like A/B testing, feature flags, or multi-tenancy.
 
 ::::{container} hero-buttons
 
