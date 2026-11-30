@@ -15,6 +15,12 @@ something else, since that callable may still give it.
 the callable `is_async_callable` inspects, and the one to check for its kind, such as whether
 it's a function.
 
+{py:class}`SyncFn` and {py:class}`AsyncFn` type a callable that takes either kind, by what
+its call gives: its result, or an awaitable of it. A parameter typed as their union is
+narrowed by `is_async_callable` both ways: to `AsyncFn` when it's true, and to `SyncFn` when
+it's false. That's Stratae's rule, not a fact about the type: a callable that isn't a
+coroutine function is run as sync, even one that returns an awaitable.
+
 ````{example} Telling sync and async callables apart
 ```{code-block} python
 from functools import partial
@@ -43,11 +49,27 @@ False
 The last is false because calling `Client` builds an instance; it doesn't give a coroutine.
 """
 
-from collections.abc import Awaitable, Callable, Coroutine
+from collections.abc import Awaitable, Callable
 from enum import Enum
 from functools import partial
 from inspect import isasyncgenfunction, iscoroutinefunction, isgeneratorfunction, unwrap
-from typing import Any, NamedTuple, TypeGuard
+from typing import NamedTuple, Protocol, TypeIs
+
+
+class SyncFn[**P, Result](Protocol):
+    """A callable whose call gives its result."""
+
+    def __call__(self, *args: P.args, **kwargs: P.kwargs) -> Result:
+        """Call it, giving its result."""
+        ...
+
+
+class AsyncFn[**P, Result](Protocol):
+    """A callable whose call gives an awaitable of its result."""
+
+    def __call__(self, *args: P.args, **kwargs: P.kwargs) -> Awaitable[Result]:
+        """Call it, giving an awaitable of its result."""
+        ...
 
 
 def unwrap_partial[Result](fn: Callable[..., Result]) -> Callable[..., Result]:
@@ -66,8 +88,8 @@ def unwrap_partial[Result](fn: Callable[..., Result]) -> Callable[..., Result]:
 
 
 def is_async_callable[**P, Result](
-    fn: Callable[P, Result] | Callable[P, Awaitable[Result]],
-) -> TypeGuard[Callable[P, Coroutine[Any, Any, Result]]]:
+    fn: SyncFn[P, Result] | AsyncFn[P, Result],
+) -> TypeIs[AsyncFn[P, Result]]:
     """
     Tell whether calling `fn` gives a coroutine.
 
@@ -76,7 +98,7 @@ def is_async_callable[**P, Result](
     any of these. False for everything else, including classes, since calling a class builds
     an instance, and async generator functions, since calling one gives an async generator.
 
-    Narrows `fn` to its async form for type checkers.
+    Narrows `fn` to {py:class}`AsyncFn` when true, and to {py:class}`SyncFn` when false.
 
     :param fn: The callable to inspect.
     :returns: Whether calling `fn` gives a coroutine.
