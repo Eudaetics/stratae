@@ -342,7 +342,7 @@ class RabbitMQPublisher:
     @overload
     def bind[**P, Payload](
         self,
-        event: PubSub[Payload, Literal[False]],
+        event: PubSub[Payload],
         *,
         factory: Callable[P, Payload] | Callable[P, Awaitable[Payload]],
         config: RabbitMQConfig,
@@ -360,7 +360,7 @@ class RabbitMQPublisher:
     @overload
     def bind[Payload](
         self,
-        event: PubSub[Payload, Literal[False]],
+        event: PubSub[Payload],
         *,
         factory: None = None,
         config: RabbitMQConfig,

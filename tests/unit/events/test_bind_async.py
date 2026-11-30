@@ -27,7 +27,7 @@ bound callable signatures:
 import asyncio
 import inspect
 from collections.abc import Coroutine
-from typing import Any, Literal, cast
+from typing import Any, cast
 from unittest.mock import Mock, create_autospec
 
 from stratae.events import (
@@ -46,7 +46,7 @@ from stratae.events import (
 type _AnyEmitter = EmitCallable[Any, Any, Any, Any]
 
 type _OrderEmitter[Result] = EmitCallable[
-    PubSub[_OrderCreated, Literal[False]],
+    PubSub[_OrderCreated],
     _OrderCreated,
     Hooks[_OrderCreated, Result],
     Coroutine[None, None, Result],

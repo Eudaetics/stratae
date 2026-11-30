@@ -36,7 +36,7 @@ bound callable signatures:
 import asyncio
 import inspect
 from collections.abc import Coroutine
-from typing import Any, Literal, cast, get_type_hints
+from typing import Any, cast, get_type_hints
 from unittest.mock import create_autospec
 
 import pytest
@@ -58,7 +58,7 @@ from stratae.events import (
 type _AnyEmitter = EmitCallable[Any, Any, Any, Any]
 
 type _OrderEmitter[Result] = EmitCallable[
-    PubSub[_OrderCreated, Literal[False]], _OrderCreated, Hooks[_OrderCreated, Result], Result
+    PubSub[_OrderCreated], _OrderCreated, Hooks[_OrderCreated, Result], Result
 ]
 """A mock emitter for _OrderCreated events, typed by what it returns."""
 """How a mock emitter is passed: for any event, payload and hooks."""
