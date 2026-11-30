@@ -36,7 +36,7 @@ bound callable signatures:
 import asyncio
 import inspect
 from collections.abc import Coroutine
-from typing import Any, cast, get_type_hints
+from typing import Any, Literal, cast, get_type_hints
 from unittest.mock import create_autospec
 
 import pytest
@@ -56,6 +56,11 @@ from stratae.events import (
 )
 
 type _AnyEmitter = EmitCallable[Any, Any, Any, Any]
+
+type _OrderEmitter[Result] = EmitCallable[
+    PubSub[_OrderCreated, Literal[False]], _OrderCreated, Hooks[_OrderCreated, Result], Result
+]
+"""A mock emitter for _OrderCreated events, typed by what it returns."""
 """How a mock emitter is passed: for any event, payload and hooks."""
 
 
@@ -165,7 +170,7 @@ def test_bind_without_factory_calling_forwards_payload_to_emitter() -> None:
     # Arrange
     emitter = create_autospec(EmitCallable)
     ev = PubSub(_OrderCreated)
-    bound = bind(ev, Emitter(SYNC, cast(_AnyEmitter, emitter)))
+    bound = bind(ev, Emitter(SYNC, cast(_OrderEmitter[None], emitter)))
     payload = _OrderCreated(1, "pending")
 
     # Act
@@ -196,7 +201,7 @@ def test_bind_without_factory_returns_emitter_result() -> None:
     emitter.side_effect = _return
 
     ev = PubSub(_OrderCreated)
-    bound = bind(ev, Emitter(SYNC, cast(_AnyEmitter, emitter)))
+    bound = bind(ev, Emitter(SYNC, cast(_OrderEmitter[_OrderCreated], emitter)))
     payload = _OrderCreated(1, "pending")
 
     # Act
@@ -240,9 +245,9 @@ def test_bind_forwards_hooks_to_emitter() -> None:
     """
     # Arrange
     emitter = create_autospec(EmitCallable)
-    hooks: Hooks[Any, Any] = Hooks()
+    hooks: Hooks[_OrderCreated, None] = Hooks()
     ev = PubSub(_OrderCreated)
-    bound = bind(ev, Emitter(SYNC, cast(_AnyEmitter, emitter)), hooks=hooks)
+    bound = bind(ev, Emitter(SYNC, cast(_OrderEmitter[None], emitter)), hooks=hooks)
     payload = _OrderCreated(1, "pending")
 
     # Act
@@ -269,7 +274,7 @@ def test_emitter_without_hooks_parameter() -> None:
     ev = PubSub(_OrderCreated)
     payload = _OrderCreated(1, "pending")
     plain = bind(ev, Emitter(SYNC, emitter))
-    hooked = bind(ev, Emitter(SYNC, cast(_AnyEmitter, emitter)), hooks=Hooks())
+    hooked = bind(ev, Emitter(SYNC, cast(_OrderEmitter[None], emitter)), hooks=Hooks())
 
     # Act / Assert
     plain(payload)

@@ -1551,7 +1551,7 @@ async def test_handle_hooks_run_before_ack(consumer: RabbitMQConsumer, channel: 
     def before(event: Any, payload: _OrderPlaced) -> None:
         log.append(f"before {payload.order_id}")
 
-    def success(event: Any, payload: _OrderPlaced, reply: object) -> None:
+    def success(event: Any, payload: _OrderPlaced, reply: None) -> None:
         log.append(f"success {reply!r}")
 
     def complete(event: Any, payload: _OrderPlaced, error: BaseException | None) -> None:

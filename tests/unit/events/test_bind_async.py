@@ -26,7 +26,8 @@ bound callable signatures:
 
 import asyncio
 import inspect
-from typing import Any, cast
+from collections.abc import Coroutine
+from typing import Any, Literal, cast
 from unittest.mock import Mock, create_autospec
 
 from stratae.events import (
@@ -43,6 +44,14 @@ from stratae.events import (
 )
 
 type _AnyEmitter = EmitCallable[Any, Any, Any, Any]
+
+type _OrderEmitter[Result] = EmitCallable[
+    PubSub[_OrderCreated, Literal[False]],
+    _OrderCreated,
+    Hooks[_OrderCreated, Result],
+    Coroutine[None, None, Result],
+]
+"""A mock async emitter for _OrderCreated events, typed by what it resolves to."""
 """How a mock emitter is passed: for any event, payload and hooks."""
 
 
@@ -157,7 +166,7 @@ async def test_bind_async_without_factory_calling_forwards_payload_to_emitter() 
     # Arrange
     emitter = create_autospec(_async_emit)
     ev = PubSub(_OrderCreated)
-    bound = bind(ev, Emitter(ASYNC, cast(_AnyEmitter, emitter)))
+    bound = bind(ev, Emitter(ASYNC, cast(_OrderEmitter[None], emitter)))
     payload = _OrderCreated(1, "pending")
 
     # Act
@@ -187,7 +196,7 @@ async def test_bind_async_without_factory_returns_emitter_result() -> None:
 
     emitter.side_effect = _return
     ev = PubSub(_OrderCreated)
-    bound = bind(ev, Emitter(ASYNC, cast(_AnyEmitter, emitter)))
+    bound = bind(ev, Emitter(ASYNC, cast(_OrderEmitter[_OrderCreated], emitter)))
     payload = _OrderCreated(1, "pending")
 
     # Act
@@ -235,9 +244,9 @@ async def test_bind_async_forwards_hooks_to_emitter() -> None:
     """
     # Arrange
     emitter = create_autospec(_async_emit)
-    hooks: Hooks[Any, Any] = Hooks()
+    hooks: Hooks[_OrderCreated, None] = Hooks()
     ev = PubSub(_OrderCreated)
-    bound = bind(ev, Emitter(ASYNC, cast(_AnyEmitter, emitter)), hooks=hooks)
+    bound = bind(ev, Emitter(ASYNC, cast(_OrderEmitter[None], emitter)), hooks=hooks)
     payload = _OrderCreated(1, "pending")
 
     # Act
