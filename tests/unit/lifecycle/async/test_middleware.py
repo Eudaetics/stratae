@@ -12,6 +12,10 @@ AsyncScope middleware:
   active, and the middleware already running sees the error.
 - middleware= refuses an async def that isn't a generator, and a plain function, when the
   scope is built.
+- A plain decorator returning its hidden async generator function's generator runs as
+  middleware.
+- An `@asynccontextmanager` or `@contextmanager` function is refused with MiddlewareKindError
+  on activation, which then leaves the scope inactive.
 - A middleware, async or sync, can't swallow the activation's error: trying raises
   MiddlewareError from it in its place.
 - Trying to swallow the task's own cancellation raises the cancellation again.
@@ -21,7 +25,10 @@ AsyncScope middleware:
 """
 
 import asyncio
-from collections.abc import AsyncGenerator, Generator
+from collections.abc import AsyncGenerator, Callable, Generator
+from contextlib import asynccontextmanager, contextmanager
+from functools import wraps
+from typing import Any
 
 import pytest
 
@@ -327,4 +334,69 @@ async def test_async_middleware_ending_its_activation_before_yielding_is_exited(
     # Assert
     assert isinstance(raised.value.__context__, EndedDuringEntryError)
     assert events == ["exit"]
+    assert not scope.is_active()
+
+
+async def test_decorated_async_middleware_returning_its_generator_runs():
+    """
+    A plain decorator returning its async generator function's generator should run.
+
+    Given: A sync `functools.wraps` decorator over an async generator middleware
+    When: The scope is activated and deactivated
+    Then: The decorator runs, and the middleware is entered and exited as a plain one is
+    """
+    # Arrange
+    log: list[str] = []
+
+    async def middleware(scope: AsyncScope) -> AsyncGenerator[None]:
+        await asyncio.sleep(0)
+        log.append("enter")
+        yield
+        log.append("exit")
+
+    @wraps(middleware)
+    def traced(scope: AsyncScope) -> AsyncGenerator[None]:
+        log.append("traced")
+        return middleware(scope)
+
+    scope = AsyncScope("work", middleware=(traced,))
+
+    # Act
+    async with scope:
+        log.append("block")
+
+    # Assert
+    assert log == ["traced", "enter", "block", "exit"]
+
+
+@asynccontextmanager
+async def _async_context(scope: AsyncScope) -> AsyncGenerator[None]:
+    await asyncio.sleep(0)
+    yield
+
+
+@contextmanager
+def _context(scope: AsyncScope) -> Generator[None]:
+    yield
+
+
+@pytest.mark.parametrize(
+    "middleware", [_async_context, _context], ids=["asynccontextmanager", "contextmanager"]
+)
+async def test_context_manager_middleware_refused_on_activation(middleware: Callable[..., Any]):
+    """
+    A context manager function should be refused as middleware when it's activated.
+
+    Given: An async scope whose middleware is an `@asynccontextmanager` or `@contextmanager`
+        function
+    When: The scope is activated
+    Then: MiddlewareKindError names the scope and the middleware, and the scope isn't active
+    """
+    # Arrange
+    scope = AsyncScope("work", middleware=(middleware,))
+
+    # Act / Assert
+    with pytest.raises(MiddlewareKindError, match=r"AsyncScope 'work'.*decorator returning"):
+        async with scope:
+            pass
     assert not scope.is_active()

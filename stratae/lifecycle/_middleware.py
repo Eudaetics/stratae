@@ -5,10 +5,15 @@ A scope's middleware is a generator function, given the scope. Its generator is 
 exited as a resource's is, by {py:mod}`stratae.lifecycle._stack`, so it must yield exactly once
 and raises the same errors when it doesn't. Only its exit differs: it can't swallow the
 activation's error. Each middleware's exit is built once, with the scope.
+
+A plain function whose decorator hides a generator function is taken as middleware too. Its
+decorator may return the generator. What it returns is only known once it's called. So each
+activation checks it and refuses anything else, such as a `@contextmanager` function's context
+manager. A generator function is entered as it is, with no check.
 """
 
 import asyncio
-from collections.abc import AsyncGenerator, Generator
+from collections.abc import AsyncGenerator, Callable, Generator
 from typing import Literal, NoReturn, Protocol, TypeIs
 
 from stratae.callables import Gives, call_result
@@ -67,6 +72,46 @@ def _gives_async_generator[Scope](
     return call_result(item).gives is Gives.ASYNC_GENERATOR
 
 
+def _returning[Scope, Gen](
+    item: Callable[[Scope], Gen], kind: type, owner: str, wanted: str
+) -> Callable[[Scope], Gen]:
+    """
+    Return `item` checked on each call: what it returns must be a `kind`.
+
+    :raises MiddlewareKindError: When called, if `item` returns anything else.
+    """
+
+    def checked(scope: Scope) -> Gen:
+        gen = item(scope)
+        if not isinstance(gen, kind):
+            raise MiddlewareKindError(owner, item, wanted)
+        return gen
+
+    return checked
+
+
+def _as_generator_fn[Scope](item: GeneratorFn[Scope], owner: str) -> GeneratorFn[Scope]:
+    """Return a generator function middleware as it is, or a decorated one checked per call."""
+    if call_result(item).hidden:
+        return _returning(item, Generator, owner, _RETURNS_GENERATOR)
+    return item
+
+
+def _as_async_generator_fn[Scope](
+    item: AsyncGeneratorFn[Scope], owner: str
+) -> AsyncGeneratorFn[Scope]:
+    """Return an async generator function middleware as it is, or a decorated one checked."""
+    if call_result(item).hidden:
+        return _returning(item, AsyncGenerator, owner, _RETURNS_ASYNC_GENERATOR)
+    return item
+
+
+_RETURNS_GENERATOR = "a generator function, or a decorator returning its generator"
+_RETURNS_ASYNC_GENERATOR = (
+    "an async generator function, or a decorator returning its async generator"
+)
+
+
 def sync_layers[Scope](
     middleware: tuple[GeneratorFn[Scope], ...], owner: str
 ) -> tuple[SyncLayer[Scope], ...]:
@@ -79,7 +124,7 @@ def sync_layers[Scope](
     for item in middleware:
         if not _gives_generator(item):
             raise MiddlewareKindError(owner, item, "a generator function")
-        found.append((item, False, _leaving(item, asynchronous=False)))
+        found.append((_as_generator_fn(item, owner), False, _leaving(item, asynchronous=False)))
     return tuple(found)
 
 
@@ -95,9 +140,9 @@ def async_layers[Scope](
     found: list[SyncLayer[Scope] | AsyncLayer[Scope]] = []
     for item in middleware:
         if _gives_async_generator(item):
-            found.append((item, True, _leaving_async(item)))
+            found.append((_as_async_generator_fn(item, owner), True, _leaving_async(item)))
         elif _gives_generator(item):
-            found.append((item, False, _leaving(item, asynchronous=True)))
+            found.append((_as_generator_fn(item, owner), False, _leaving(item, asynchronous=True)))
         else:
             raise MiddlewareKindError(owner, item, "a generator function or an async one")
     return tuple(found)
