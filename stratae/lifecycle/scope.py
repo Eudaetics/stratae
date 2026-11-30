@@ -222,12 +222,10 @@ from stratae.lifecycle.exceptions import (
 IsolationType = Literal["shared", "context"]
 StorageType = Literal["dense", "sparse"]
 
-type ScopeMiddleware = Callable[["Scope"], Generator[object, None, None]]
+type ScopeMiddleware = Callable[["Scope"], Generator[object]]
 """A generator function given the scope, yielding once around one of its activations."""
 
-type AsyncScopeMiddleware = Callable[
-    ["AsyncScope"], Generator[object, None, None] | AsyncGenerator[object, None]
-]
+type AsyncScopeMiddleware = Callable[["AsyncScope"], Generator[object] | AsyncGenerator[object]]
 """A generator function, sync or async, given the scope, yielding once around an activation."""
 
 

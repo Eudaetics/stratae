@@ -868,7 +868,7 @@ async def test_cancelling_emit_cancels_lone_async_handler(bus: AsyncDirectBus):
 class _Suspend:
     """An awaitable that suspends its awaiter once, without an event loop."""
 
-    def __await__(self) -> Generator[None, None, None]:
+    def __await__(self) -> Generator[None]:
         yield
 
 

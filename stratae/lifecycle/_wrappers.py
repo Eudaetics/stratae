@@ -736,11 +736,11 @@ def create_generator_wrapper[**P, Value](
 
 
 def create_async_generator_wrapper[**P, Value](
-    func: Callable[P, AsyncGenerator[Value, None]],
+    func: Callable[P, AsyncGenerator[Value]],
     store: SlotStore,
     cache_key: Callable[..., Hashable] | None = None,
     ignore_params: bool = False,
-) -> Cached[P, Awaitable[Value], AsyncGenerator[Value, None]]:
+) -> Cached[P, Awaitable[Value], AsyncGenerator[Value]]:
     """
     Create an async wrapper that enters an async generator and caches its yielded value.
 
@@ -755,7 +755,7 @@ def create_async_generator_wrapper[**P, Value](
         attribute.
     """
     return cast(
-        Cached[P, Awaitable[Value], AsyncGenerator[Value, None]],
+        Cached[P, Awaitable[Value], AsyncGenerator[Value]],
         _create_wrapper(func, store, cache_key, ignore_params, _ENTER_ASYNC_GENERATOR),
     )
 

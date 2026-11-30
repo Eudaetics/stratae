@@ -69,7 +69,7 @@ def _async_recording(log: list[str], name: str):
 def _sync_recording(log: list[str], name: str):
     """Return a sync middleware recording its entry and exit."""
 
-    def middleware(scope: AsyncScope) -> Generator[None, None, None]:
+    def middleware(scope: AsyncScope) -> Generator[None]:
         log.append(f"enter {name} active={scope.is_active()}")
         yield
         log.append(f"exit {name} None active={scope.is_active()}")
@@ -208,7 +208,7 @@ def test_middleware_of_the_wrong_kind_refused(middleware: object):
         AsyncScope("work", middleware=(middleware,))  # pyright: ignore[reportArgumentType]
 
 
-async def _async_swallow(scope: AsyncScope) -> AsyncGenerator[None, None]:
+async def _async_swallow(scope: AsyncScope) -> AsyncGenerator[None]:
     try:
         yield
     except BaseException:
@@ -216,7 +216,7 @@ async def _async_swallow(scope: AsyncScope) -> AsyncGenerator[None, None]:
         return
 
 
-def _sync_swallow(scope: AsyncScope) -> Generator[None, None, None]:
+def _sync_swallow(scope: AsyncScope) -> Generator[None]:
     try:
         yield
     except BaseException:
@@ -276,7 +276,7 @@ async def test_swallowing_task_cancellation_raises_it_again(middleware: object):
     assert task.cancelled()
 
 
-async def _never_yields(scope: AsyncScope) -> AsyncGenerator[None, None]:
+async def _never_yields(scope: AsyncScope) -> AsyncGenerator[None]:
     await asyncio.sleep(0)
     return
     yield

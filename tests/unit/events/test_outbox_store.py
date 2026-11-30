@@ -146,7 +146,7 @@ def _record(message: OutboxMessage, **delivery: Any) -> OutboxRecord:
 @asynccontextmanager
 async def _added(
     harness: _Harness, store: OutboxStore, *messages: OutboxMessage
-) -> AsyncGenerator[None, None]:
+) -> AsyncGenerator[None]:
     """Add messages in one unit of work, committed when the block exits cleanly."""
     async with harness.unit(store):
         for message in messages:

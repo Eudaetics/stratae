@@ -42,7 +42,7 @@ async def test_async_with_scope_closes_entered_resources():
     events: list[str] = []
 
     @scope.cache()
-    async def get_value() -> AsyncGenerator[int, None]:
+    async def get_value() -> AsyncGenerator[int]:
         await asyncio.sleep(0)
         yield 1
         events.append("closed")
@@ -123,7 +123,7 @@ async def test_deactivate_returns_whether_exception_was_suppressed():
     scope = AsyncScope("request")
 
     @scope.cache()
-    async def get_value() -> AsyncGenerator[int, None]:
+    async def get_value() -> AsyncGenerator[int]:
         await asyncio.sleep(0)
         with suppress(ValueError):
             yield 1

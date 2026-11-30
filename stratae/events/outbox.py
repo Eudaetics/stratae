@@ -1159,7 +1159,7 @@ class InMemoryOutboxStore:
         )
 
     @asynccontextmanager
-    async def transaction(self) -> AsyncGenerator[None, None]:
+    async def transaction(self) -> AsyncGenerator[None]:
         """Keep the messages added inside only if the block exits cleanly."""
         outer = self._staged.get()
         staged: list[OutboxMessage] = []

@@ -24,7 +24,7 @@ from stratae.lifecycle.exceptions import (
 type SyncExit = Callable[[Generator[object, None, object], BaseException | None], bool]
 """Finishes an entered generator, given what's propagating; returns whether it suppressed it."""
 
-type AsyncExit = Callable[[AsyncGenerator[object, None], BaseException | None], Awaitable[bool]]
+type AsyncExit = Callable[[AsyncGenerator[object], BaseException | None], Awaitable[bool]]
 """Finishes an entered async generator, as {py:data}`SyncExit` does, to await."""
 
 type Native[Value] = GeneratorType[Value, None, object]
@@ -42,7 +42,7 @@ type AsyncResource = AsyncNative[object]
 type SyncLayerEntry = tuple[Literal[False], Generator[object, None, object], SyncExit]
 """An entered middleware generator and its exit, flagged as sync."""
 
-type AsyncLayerEntry = tuple[Literal[True], AsyncGenerator[object, None], AsyncExit]
+type AsyncLayerEntry = tuple[Literal[True], AsyncGenerator[object], AsyncExit]
 """An entered middleware async generator and its exit, flagged as async."""
 
 type Entered = list[Resource | SyncLayerEntry]
@@ -93,9 +93,7 @@ def exit_generator(gen: Generator[object, None, object], exc: BaseException | No
         gen.close()
 
 
-async def exit_async_generator(
-    gen: AsyncGenerator[object, None], exc: BaseException | None
-) -> bool:
+async def exit_async_generator(gen: AsyncGenerator[object], exc: BaseException | None) -> bool:
     """
     Finish a resource async generator as `contextlib.asynccontextmanager`'s `__aexit__` would.
 
@@ -191,7 +189,7 @@ def enter_layer(slots: SlotStorage, gen: Generator[object, None, object], leave:
 
 
 async def enter_async_layer(
-    slots: SlotStorage, gen: AsyncGenerator[object, None], leave: AsyncExit
+    slots: SlotStorage, gen: AsyncGenerator[object], leave: AsyncExit
 ) -> None:
     """
     Advance a middleware async generator to its yield, as {py:func}`enter_layer` does.

@@ -373,7 +373,7 @@ def test_run_hooks_rejects_awaitable_without_close() -> None:
     calls: list[str] = []
 
     class Pending:
-        def __await__(self) -> Generator[None, None, None]:
+        def __await__(self) -> Generator[None]:
             yield
 
     def returns_pending(*_: object) -> object:
@@ -605,7 +605,7 @@ class _Recorded:
         self.log = log
         self.name = name
 
-    def __await__(self) -> Generator[None, None, None]:
+    def __await__(self) -> Generator[None]:
         yield
         self.log.append(self.name)
 

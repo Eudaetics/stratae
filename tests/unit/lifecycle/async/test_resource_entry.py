@@ -20,7 +20,7 @@ from stratae.lifecycle._stack import enter_async_generator, exit_async_generator
 from stratae.lifecycle.exceptions import ScopeInactiveError
 from stratae.lifecycle.scope import AsyncScope
 
-type Body = Callable[[list[str]], AsyncGenerator[Any, None]]
+type Body = Callable[[list[str]], AsyncGenerator[Any]]
 
 
 def _clean() -> Body:
@@ -412,7 +412,7 @@ async def test_async_generator_call_object_is_entered():
 
     # Arrange
     class Resource:
-        async def __call__(self) -> AsyncGenerator[str, None]:
+        async def __call__(self) -> AsyncGenerator[str]:
             yield "value"
 
     scope = AsyncScope("request")

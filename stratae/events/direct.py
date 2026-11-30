@@ -128,7 +128,6 @@ from stratae.events.patterns import NoPayload
 from stratae.events.pipeline import (
     Outgoing,
     Publishing,
-    Send,
     publish,
     publish_async,
     publish_enveloped,
@@ -197,6 +196,14 @@ async def _await[Result](awaitable: Awaitable[Result]) -> Result:
     return await awaitable
 
 
+class _Delivers(Protocol):
+    """Sends one message to a route's handlers, whatever envelope it's under."""
+
+    def __call__[Enveloped: Envelope | None](
+        self, message: Outgoing[None, Enveloped], /
+    ) -> Any: ...
+
+
 class _Route:
     """
     An event's dispatcher, and its handlers as they are now.
@@ -209,7 +216,7 @@ class _Route:
 
     __slots__ = ("dispatcher", "handlers", "send")
 
-    send: Send[None, Envelope | None]
+    send: _Delivers
     """Delivers one message to the handlers current when it's sent."""
 
     def __init__(self, dispatcher: Dispatcher[Any], handlers: Handlers[AnyEvent, Any, Any]) -> None:
@@ -218,7 +225,7 @@ class _Route:
 
 
 type _Publish = Callable[
-    [Send[None, Envelope | None], frozenset[str], AnyEvent, Any, None, Hooks[Any, Any] | None],
+    [_Delivers, frozenset[str], AnyEvent, Any, None, Hooks[Any, Any] | None],
     Any,
 ]
 """Emits through the pipeline with a route's `send`: the entry point a bus binds once."""
@@ -263,10 +270,10 @@ _ASYNC = _Running(ASYNC, _async_publisher)
 """How an AsyncDirectBus runs."""
 
 
-def _sender(route: _Route) -> Send[None, Envelope | None]:
+def _sender(route: _Route) -> _Delivers:
     """Return what dispatches a message to the route's handlers, current when it's sent."""
 
-    def send(message: Outgoing[None, Envelope | None]) -> Any:
+    def send[Enveloped: Envelope | None](message: Outgoing[None, Enveloped], /) -> Any:
         event, config, payload, _, headers = message
         received = from_fields(HandleCall, (event, config, payload, headers))
         return route.dispatcher(event, route.handlers, received)

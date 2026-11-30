@@ -675,7 +675,7 @@ def test_route_clash_refused(outbox: OutboxProducer[object]):
     Then: The clashes raise ValueError, and the rebinds are accepted
     """
     # Arrange
-    config = OutboxConfig("orders-config", route="orders")
+    config: OutboxConfig[object] = OutboxConfig("orders-config", route="orders")
     outbox.bind(_order_placed, config=config)
 
     # Act / Assert
@@ -723,7 +723,7 @@ def test_equal_event_binds_existing_route(outbox: OutboxProducer[object]):
     class _OtherOrder:
         pass
 
-    config = OutboxConfig("orders-config")
+    config: OutboxConfig[object] = OutboxConfig("orders-config")
     outbox.bind(PubSub(_Order), config=config)
 
     # Act
@@ -840,7 +840,7 @@ def test_same_route_from_threads_at_once_kept_once(outbox: OutboxProducer[object
     """
     # Arrange
     target = _WatchedTarget(outbox, delay=0.02)
-    config = OutboxConfig(target, route="orders")
+    config: OutboxConfig[object] = OutboxConfig(target, route="orders")
 
     # Act
     errors = _at_once(*(partial(outbox.route, _order_placed, config) for _ in range(8)))
@@ -859,7 +859,7 @@ def test_rebinding_a_routed_event_takes_no_lock(outbox: OutboxProducer[object]):
     Then: The bind returns while the lock is still held
     """
     # Arrange
-    config = OutboxConfig("orders")
+    config: OutboxConfig[object] = OutboxConfig("orders")
     outbox.route(_order_placed, config)
     rebound = threading.Event()
     rebinding = threading.Thread(
