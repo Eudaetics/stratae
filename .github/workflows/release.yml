@@ -15,7 +15,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@v10.3.3
         with:
-          python-version: "3.12"
+          python-version: "3.13"
 
       - name: Build sdist and wheel
         run: uv build
