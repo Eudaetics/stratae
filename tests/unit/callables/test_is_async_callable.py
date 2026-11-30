@@ -7,6 +7,8 @@ True for:
 - Async functions, and async methods bound or not.
 - Objects whose class defines `async def __call__`.
 - Functions marked with `inspect.markcoroutinefunction`.
+- Plain `functools.wraps` decorators hiding a coroutine function, even one that runs it to a
+  value: what the decorator returns is only known when it's called.
 - `functools.partial` objects of any of these, nested or not.
 
 False for:
@@ -15,14 +17,16 @@ False for:
 - `functools.partial` objects of any of these.
 - Classes, including a class whose instances have `async def __call__`, and partials of one.
 - Async generator functions.
+- Plain decorators hiding a generator function of either kind, such as `@contextmanager`.
 
 Typing:
 - It narrows its argument to AsyncFn when true, and to SyncFn when false.
 """
 
 import asyncio
-from collections.abc import AsyncGenerator, Awaitable, Callable
-from functools import partial
+from collections.abc import AsyncGenerator, Awaitable, Callable, Generator
+from contextlib import asynccontextmanager, contextmanager
+from functools import partial, wraps
 from inspect import markcoroutinefunction
 from typing import Any, assert_type
 
@@ -50,6 +54,30 @@ def _marked() -> Awaitable[int]:
 
 
 markcoroutinefunction(_marked)
+
+
+def _passthrough(fn: Callable[..., Any]) -> Callable[..., Any]:
+    @wraps(fn)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        return fn(*args, **kwargs)
+
+    return wrapper
+
+
+@wraps(_async_function)
+def _run_to_value() -> int:
+    return asyncio.run(_async_function())
+
+
+@contextmanager
+def _context() -> Generator[int]:
+    yield 1
+
+
+@asynccontextmanager
+async def _async_context() -> AsyncGenerator[int]:
+    await asyncio.sleep(0)
+    yield 1
 
 
 class _Methods:
@@ -83,6 +111,9 @@ _ASYNC: dict[str, Callable[..., Any]] = {
     "partial of an object with async __call__": partial(_AsyncCall()),
     "partial of a partial of an object with async __call__": partial(partial(_AsyncCall())),
     "partial of a marked function": partial(_marked),
+    "decorator hiding an async function": _passthrough(_async_function),
+    "partial of a decorator hiding an async function": partial(_passthrough(_async_function)),
+    "decorator running a hidden async function to a value": _run_to_value,
 }
 
 _SYNC: dict[str, Callable[..., Any]] = {
@@ -97,6 +128,9 @@ _SYNC: dict[str, Callable[..., Any]] = {
     "class whose instances have async __call__": _AsyncCall,
     "partial of a class whose instances have async __call__": partial(_AsyncCall),
     "async generator function": _async_generator,
+    "contextmanager function": _context,
+    "asynccontextmanager function": _async_context,
+    "decorator hiding an async generator function": _passthrough(_async_generator),
 }
 
 

@@ -37,6 +37,7 @@ AsyncDirectBus (fan-out):
 
 AsyncDirectBus (request events):
 - emit awaits and returns an async responder's reply.
+- emit awaits and returns the reply of a plain decorator hiding an async responder.
 - emit returns a sync responder's reply.
 - A factory-bound callable for a request event resolves to the reply when awaited.
 - emit raises NoResponderError when no responder is registered.
@@ -88,6 +89,7 @@ import sys
 import threading
 from collections.abc import Awaitable, Callable, Collection, Generator
 from contextvars import ContextVar
+from functools import wraps
 from typing import Any, Literal, cast
 from unittest.mock import AsyncMock, Mock
 from uuid import UUID
@@ -966,6 +968,34 @@ async def test_request_emit_returns_async_responder_reply(bus: AsyncDirectBus):
 
     # Assert
     assert result is reply
+
+
+async def test_request_emit_awaits_a_decorated_async_responder(bus: AsyncDirectBus):
+    """
+    A plain decorator hiding an async responder should have what it returns awaited.
+
+    Given: A sync `functools.wraps` decorator passing an async responder's coroutine through
+    When: It's registered, and emit is awaited
+    Then: The responder's reply is returned, not its coroutine
+    """
+
+    # Arrange
+    async def responder(query: _BookQuery) -> _BookResult:
+        await asyncio.sleep(0)
+        return _BookResult(query.query)
+
+    @wraps(responder)
+    def logged(query: _BookQuery) -> Awaitable[_BookResult]:
+        return responder(query)
+
+    bus.handle(_find_book, logged)
+
+    # Act
+    result = await bus.emit(_find_book, _BookQuery("dune"))
+
+    # Assert
+    assert isinstance(result, _BookResult)
+    assert result.title == "dune"
 
 
 async def test_request_emit_returns_sync_responder_reply(bus: AsyncDirectBus):

@@ -18,8 +18,11 @@ it's a function.
 {py:class}`SyncFn` and {py:class}`AsyncFn` type a callable that takes either kind, by what
 its call gives: its result, or an awaitable of it. A parameter typed as their union is
 narrowed by `is_async_callable` both ways: to `AsyncFn` when it's true, and to `SyncFn` when
-it's false. That's Stratae's rule, not a fact about the type: a callable that isn't a
-coroutine function is run as sync, even one that returns an awaitable.
+it's false. That's Stratae's rule, not a fact about the type. A plain function whose decorator
+hides a coroutine function is read as async, since it may give that coroutine. A sync owner
+refuses it. An async owner awaits what it returns. Read as sync, its coroutine would be dropped
+unawaited. Any other callable that isn't a coroutine function is run as sync, even one that
+returns an awaitable.
 
 ````{example} Telling sync and async callables apart
 ```{code-block} python
@@ -94,8 +97,9 @@ def is_async_callable[**P, Result](
     Tell whether calling `fn` gives a coroutine.
 
     True for async functions and methods, objects whose class defines `async def __call__`,
-    functions marked with `inspect.markcoroutinefunction`, and `functools.partial` objects of
-    any of these. False for everything else, including classes, since calling a class builds
+    functions marked with `inspect.markcoroutinefunction`, plain functions whose decorator
+    hides any of these, as {py:func}`call_result` reads them, and `functools.partial` objects
+    of any of these. False for everything else, including classes, since calling a class builds
     an instance, and async generator functions, since calling one gives an async generator.
 
     Narrows `fn` to {py:class}`AsyncFn` when true, and to {py:class}`SyncFn` when false.
@@ -103,7 +107,7 @@ def is_async_callable[**P, Result](
     :param fn: The callable to inspect.
     :returns: Whether calling `fn` gives a coroutine.
     """
-    return _gives(unwrap_partial(fn)) is Gives.COROUTINE
+    return call_result(fn).gives is Gives.COROUTINE
 
 
 class Gives(Enum):

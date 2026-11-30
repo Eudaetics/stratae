@@ -11,6 +11,7 @@ DirectBus:
 - handle returns a Handler.
 - Async handlers are rejected with TypeError at registration, in both the
   direct and decorator forms of handle.
+- A plain decorator hiding an async handler is rejected at registration too.
 - remove removes a handler; subsequent emits do not invoke it.
 - remove ignores a handler registered on another bus.
 - A handler registered after an event's first emits receives its next emit, whether or not the
@@ -98,8 +99,9 @@ import gc
 import sys
 import threading
 import weakref
-from collections.abc import Callable, Collection
+from collections.abc import Awaitable, Callable, Collection
 from contextvars import ContextVar
+from functools import wraps
 from typing import Any, Literal, cast
 from unittest.mock import Mock
 from uuid import UUID
@@ -420,6 +422,27 @@ def test_async_handler_rejected_in_decorator_form(bus: DirectBus):
     # Act / Assert
     with pytest.raises(TypeError):
         decorator(handler)  # pyright: ignore[reportArgumentType]
+
+
+def test_decorated_async_handler_rejected_at_registration(bus: DirectBus):
+    """
+    A plain decorator hiding an async handler should be refused, not run and dropped.
+
+    Given: A sync `functools.wraps` decorator passing an async handler's coroutine through
+    When: handle is called with it
+    Then: A TypeError says the bus runs handlers synchronously
+    """
+
+    # Arrange
+    async def handler(_: _TaskCreated) -> None: ...
+
+    @wraps(handler)
+    def logged(created: _TaskCreated) -> Awaitable[None]:
+        return handler(created)
+
+    # Act / Assert
+    with pytest.raises(TypeError, match="DirectBus runs handlers synchronously"):
+        bus.handle(_task_created, logged)  # pyright: ignore[reportCallIssue, reportArgumentType]
 
 
 def test_remove_prevents_further_dispatch(bus: DirectBus):

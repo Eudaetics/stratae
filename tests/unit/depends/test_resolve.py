@@ -181,6 +181,35 @@ def test_resolve_sync_function_with_async_dependency():
         _resolve_function(sync_function)
 
 
+def test_resolve_sync_function_with_decorated_async_dependency():
+    """
+    A plain decorator hiding an async dependency should count as async.
+
+    Given: A sync `functools.wraps` decorator passing an async dependency's coroutine through,
+        and a sync function depending on it
+    When: resolve_function is called
+    Then: It raises, as for an undecorated async dependency, instead of injecting the coroutine
+    """
+
+    # Arrange
+    async def async_dependency() -> int:
+        await asyncio.sleep(0)
+        return 3
+
+    @wraps(async_dependency)
+    def logged() -> Any:
+        return async_dependency()
+
+    def sync_function(dep: Annotated[int, Depends(logged)]) -> int:
+        return dep
+
+    # Act & Assert
+    with pytest.raises(
+        InjectionSignatureError, match=r"Sync function '.*' cannot have async dependencies"
+    ):
+        _resolve_function(sync_function)
+
+
 def test_resolve_function_with_dependency_chain():
     """
     Verify that a function with a dependency chain can be resolved correctly.
