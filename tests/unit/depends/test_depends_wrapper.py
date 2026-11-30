@@ -1,9 +1,10 @@
 """Test suite for the Provider class in the dependency injection module."""
 
+from typing import assert_type
 from unittest.mock import AsyncMock, Mock
 
 from stratae.depends import override
-from stratae.depends._provide import provider
+from stratae.depends._provide import AnyProvider, is_provider, provider
 
 
 def test_depends_wrapper_initialization():
@@ -327,3 +328,30 @@ def test_provide_held_nested():
         assert depends.provide_held() == "outer"
 
     assert depends.provide_held() == "sample"
+
+
+def _narrowed(obj: AnyProvider | str) -> str:
+    """Return which way is_provider narrows `obj`, asserting each branch's type."""
+    if is_provider(obj):
+        assert_type(obj, AnyProvider)
+        return "provider"
+    assert_type(obj, str)
+    return obj
+
+
+def test_is_provider_narrows_both_ways():
+    """
+    is_provider narrows a provider to AnyProvider, and anything else to exclude it.
+
+    Given: a provider of a sync dependency, one of an async dependency, and a string,
+    When: each is checked with is_provider,
+    Then: the providers read as providers, and the string as what it is.
+    """
+    # Arrange
+    sync_provider = provider(Mock())
+    async_provider = provider(AsyncMock())
+
+    # Act / Assert
+    assert _narrowed(sync_provider) == "provider"
+    assert _narrowed(async_provider) == "provider"
+    assert _narrowed("plain") == "plain"
