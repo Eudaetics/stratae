@@ -24,13 +24,17 @@ Scope middleware:
 - middleware= refuses a lone callable, a string, an item that isn't callable, and anything
   but a generator function.
 - The middleware is kept as a tuple, given in any sequence.
+- A plain decorator returning its hidden generator function's generator runs as middleware.
+- A `@contextmanager` function is refused with MiddlewareKindError on activation, which then
+  leaves the scope inactive.
 - A middleware that ends its own activation before its yield is exited at once, and the
   activation's entry fails with EndedDuringEntryError.
 """
 
 import asyncio
 from collections.abc import AsyncGenerator, Generator
-from contextlib import suppress
+from contextlib import contextmanager, suppress
+from functools import wraps
 from typing import Any
 
 import pytest
@@ -617,4 +621,53 @@ def test_middleware_ending_its_activation_before_yielding_is_exited():
     # Assert
     assert isinstance(raised.value.__context__, EndedDuringEntryError)
     assert events == ["exit"]
+    assert not scope.is_active()
+
+
+def test_decorated_middleware_returning_its_generator_runs():
+    """
+    A plain decorator that returns its generator function's generator should run as middleware.
+
+    Given: A sync `functools.wraps` decorator over a recording middleware
+    When: The scope is activated and deactivated
+    Then: The decorator runs, and the middleware is entered and exited as a plain one is
+    """
+    # Arrange
+    log: list[str] = []
+    recorded = _recording(log, "inner")
+
+    @wraps(recorded)
+    def traced(scope: Scope) -> Generator[None]:
+        log.append("traced")
+        return recorded(scope)
+
+    scope = Scope("work", middleware=(traced,))
+
+    # Act
+    with scope:
+        log.append("block")
+
+    # Assert
+    assert log == ["traced", "enter inner active=True", "block", "exit inner None active=False"]
+
+
+def test_contextmanager_middleware_refused_on_activation():
+    """
+    A `@contextmanager` function should be refused as middleware when it's activated.
+
+    Given: A scope whose middleware is a `@contextmanager` function
+    When: The scope is activated
+    Then: MiddlewareKindError names the scope and the middleware, and the scope isn't active
+    """
+
+    # Arrange
+    @contextmanager
+    def timed(scope: Scope) -> Generator[None]:
+        yield
+
+    scope = Scope("work", middleware=(timed,))  # pyright: ignore[reportArgumentType]
+
+    # Act / Assert
+    with pytest.raises(MiddlewareKindError, match=r"Scope 'work'.*decorator returning"), scope:
+        pass
     assert not scope.is_active()
