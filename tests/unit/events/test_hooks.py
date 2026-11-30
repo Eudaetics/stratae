@@ -7,6 +7,8 @@ Hooks:
 - Every slot defaults to empty, and slots given as lists are frozen as tuples.
 - has_async reports whether any hook is async, including an object with async __call__.
 - A lone hook in place of a tuple raises a clear TypeError.
+- copy.replace builds new Hooks through the same checks: a list is frozen as a tuple, and
+  has_async is worked out again.
 
 run_hooks:
 - On success, runs before, the call, success with the reply, then complete with None.
@@ -36,6 +38,7 @@ run_hooks_async:
 """
 
 import asyncio
+import copy
 from collections.abc import Generator
 from typing import Any, cast
 
@@ -133,6 +136,32 @@ def test_lone_hook_raises_clear_error() -> None:
     # Act / Assert
     with pytest.raises(TypeError, match="Hooks before= takes a tuple of callables"):
         Hooks(before=cast(Any, hook))
+
+
+def test_replace_builds_hooks_through_the_same_checks() -> None:
+    """
+    copy.replace should build new Hooks as the constructor does.
+
+    Given: Sync hooks
+    When: copy.replace swaps a slot for a list holding an async hook
+    Then: The new Hooks hold it as a tuple and report an async hook; the old ones don't change
+    """
+
+    # Arrange
+    def before(event: Any, payload: Any) -> None: ...
+
+    async def success(event: Any, payload: Any, reply: Any) -> None: ...
+
+    hooks: Hooks[Any, Any] = Hooks(before=(before,))
+
+    # Act
+    replaced: Hooks[Any, Any] = copy.replace(cast(Any, hooks), success=[success])
+
+    # Assert
+    assert (replaced.before, replaced.success) == ((before,), (success,))
+    assert replaced.has_async
+    assert not hooks.has_async
+    assert hooks.success == ()
 
 
 def test_hooks_report_whether_any_hook_is_async() -> None:
