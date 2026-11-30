@@ -122,7 +122,6 @@ from typing import (
     ClassVar,
     Literal,
     Protocol,
-    cast,
     overload,
 )
 from uuid import UUID
@@ -203,8 +202,8 @@ def _now() -> datetime:
 async def _settle[T](result: T | Awaitable[T]) -> T:
     """Return a store method's result, awaiting it if the store is async."""
     if isawaitable(result):
-        return await cast(Awaitable[T], result)
-    return cast(T, result)
+        return await result
+    return result
 
 
 @dataclass(frozen=True, slots=True)
