@@ -198,13 +198,20 @@ request 2 block 4: logging 102
 
 import threading
 from abc import abstractmethod
-from collections.abc import AsyncGenerator, Callable, Generator, Hashable
+from collections.abc import Callable, Hashable
 from types import TracebackType
 from typing import ClassVar, Literal, NoReturn, cast, get_args, overload
 
 from stratae._checked import checked_callables
 from stratae.lifecycle._decorators import AsyncCacheDecorator, CacheDecorator
-from stratae.lifecycle._middleware import AsyncLayer, SyncLayer, async_layers, sync_layers
+from stratae.lifecycle._middleware import (
+    AsyncGeneratorFn,
+    AsyncLayer,
+    GeneratorFn,
+    SyncLayer,
+    async_layers,
+    sync_layers,
+)
 from stratae.lifecycle._slots import ScopeVar, SlotStorage, SlotStore
 from stratae.lifecycle._stack import aclose, close, enter_async_layer, enter_layer
 from stratae.lifecycle.exceptions import (
@@ -222,10 +229,10 @@ from stratae.lifecycle.exceptions import (
 IsolationType = Literal["shared", "context"]
 StorageType = Literal["dense", "sparse"]
 
-type ScopeMiddleware = Callable[["Scope"], Generator[object]]
+type ScopeMiddleware = GeneratorFn["Scope"]
 """A generator function given the scope, yielding once around one of its activations."""
 
-type AsyncScopeMiddleware = Callable[["AsyncScope"], Generator[object] | AsyncGenerator[object]]
+type AsyncScopeMiddleware = GeneratorFn["AsyncScope"] | AsyncGeneratorFn["AsyncScope"]
 """A generator function, sync or async, given the scope, yielding once around an activation."""
 
 
