@@ -192,14 +192,14 @@ with TestClient(app) as client, client.websocket_connect("/notes") as websocket:
 from collections.abc import Awaitable, Callable
 from functools import wraps
 from inspect import isfunction, ismethod
-from typing import Any, cast
+from typing import Any
 
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route, WebSocketRoute
 
-from stratae.callables import is_async_callable, unwrap_partial
+from stratae.callables import AsyncFn, SyncFn, is_async_callable, unwrap_partial
 from stratae.integrations._activation import ActivatingRoute, recording_errors, within
 from stratae.lifecycle import AsyncScope
 
@@ -240,7 +240,7 @@ def _refuse_class_endpoint(endpoint: Callable[..., object]) -> None:
 
 
 def _as_async(
-    endpoint: Callable[[Request], Awaitable[Response] | Response],
+    endpoint: SyncFn[[Request], Response] | AsyncFn[[Request], Response],
 ) -> Callable[[Request], Awaitable[Response]]:
     """
     Return `endpoint` if async, otherwise a coroutine running it in Starlette's threadpool.
@@ -249,10 +249,10 @@ def _as_async(
     """
     _refuse_class_endpoint(endpoint)
     if is_async_callable(endpoint):
-        return cast(Callable[[Request], Awaitable[Response]], endpoint)
+        return endpoint
 
     async def run_sync(request: Request) -> Response:
-        return await run_in_threadpool(cast(Callable[[Request], Response], endpoint), request)
+        return await run_in_threadpool(endpoint, request)
 
     return run_sync
 
@@ -277,7 +277,7 @@ def scoped_route(scope: AsyncScope, *, handler: AsyncScope | None = None) -> typ
         def __init__(
             self,
             path: str,
-            endpoint: Callable[[Request], Awaitable[Response] | Response],
+            endpoint: SyncFn[[Request], Response] | AsyncFn[[Request], Response],
             **kwargs: Any,
         ) -> None:
             call = _as_async(endpoint)

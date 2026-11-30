@@ -52,9 +52,9 @@ from collections.abc import Awaitable, Callable, Sequence
 from functools import wraps
 from inspect import isawaitable
 from types import CoroutineType
-from typing import Literal, Self, cast, overload
+from typing import Literal, Self, overload
 
-from stratae.callables import is_async_callable
+from stratae.callables import AsyncFn, SyncFn, is_async_callable
 
 type CheckMode = Literal["all", "gather", "any"]
 
@@ -351,12 +351,12 @@ def require[**P, Result](
     @overload
     def decorator(fn: Callable[P, Result]) -> Callable[P, Result]: ...
     def decorator(
-        fn: Callable[P, Result] | Callable[P, Awaitable[Result]],
-    ) -> Callable[P, Result] | Callable[P, Awaitable[Result]]:
+        fn: SyncFn[P, Result] | AsyncFn[P, Result],
+    ) -> SyncFn[P, Result] | AsyncFn[P, Result]:
         if not checks:
             return fn
         if is_async_callable(fn):
             return _wrap_async(fn, checks, mode)
-        return cast(Callable[P, Result], _wrap_sync(fn, checks, mode))
+        return _wrap_sync(fn, checks, mode)
 
     return decorator

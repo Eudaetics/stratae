@@ -17,18 +17,18 @@ False for:
 - Async generator functions.
 
 Typing:
-- It narrows its argument to the async form for type checkers.
+- It narrows its argument to AsyncFn when true, and to SyncFn when false.
 """
 
 import asyncio
-from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from functools import partial
 from inspect import markcoroutinefunction
 from typing import Any, assert_type
 
 import pytest
 
-from stratae.callables import is_async_callable
+from stratae.callables import AsyncFn, SyncFn, is_async_callable
 
 
 async def _async_function() -> int:
@@ -127,19 +127,24 @@ def test_false_when_calling_gives_no_coroutine(fn: Callable[..., Any]):
     assert not is_async_callable(fn)
 
 
-def test_narrows_to_the_async_form():
+def _kind(fn: SyncFn[[], int] | AsyncFn[[], int]) -> str:
+    """Return which way is_async_callable narrows `fn`, asserting each branch's type."""
+    if is_async_callable(fn):
+        assert_type(fn, AsyncFn[[], int])
+        return "async"
+    assert_type(fn, SyncFn[[], int])
+    return "sync"
+
+
+@pytest.mark.parametrize(
+    ("fn", "kind"), [(_async_function, "async"), (_sync_function, "sync")], ids=["async", "sync"]
+)
+def test_narrows_both_ways(fn: SyncFn[[], int] | AsyncFn[[], int], kind: str):
     """
-    is_async_callable should narrow its argument to the async form for type checkers.
+    is_async_callable should narrow its argument to AsyncFn when true, and to SyncFn when false.
 
     Given: A callable typed as giving an int or an awaitable of one
-    When: is_async_callable is true for it
-    Then: Type checkers see it as giving a coroutine of an int
+    When: It's inspected
+    Then: Type checkers see the async form where it's true, and the sync form where it's false
     """
-    # Arrange
-    fn: Callable[[], int] | Callable[[], Awaitable[int]] = _async_function
-
-    # Act / Assert
-    if is_async_callable(fn):
-        assert_type(fn, Callable[[], Coroutine[Any, Any, int]])
-    else:
-        pytest.fail("an async function read as sync")
+    assert _kind(fn) == kind

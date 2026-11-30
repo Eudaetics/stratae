@@ -4,6 +4,8 @@ import asyncio
 import re
 from collections.abc import Callable
 from functools import partial
+from types import CoroutineType
+from typing import Any, assert_type
 from unittest.mock import AsyncMock, Mock, call
 
 import pytest
@@ -594,3 +596,33 @@ async def test_require_runs_checks_as_check_async_does(kinds: tuple[str, ...], m
 
     # Assert
     assert actual == expected
+
+
+def test_require_keeps_the_decorated_function_type():
+    """
+    Verify require keeps the type of the function it decorates, sync or async.
+
+    Given: A sync and an async function, each decorated with require and a check.
+    When: Their types are inspected.
+    Then: Each should keep its parameters and its result: a value, or a coroutine of it.
+    """
+
+    # Arrange
+    def allowed() -> None:
+        return None
+
+    def sync_fn(count: int, /) -> str:
+        return str(count)
+
+    async def async_fn(count: int, /) -> str:
+        await asyncio.sleep(0)
+        return str(count)
+
+    # Act
+    guarded_sync = require(allowed)(sync_fn)
+    guarded_async = require(allowed)(async_fn)
+
+    # Assert
+    assert_type(guarded_sync, Callable[[int], str])
+    assert_type(guarded_async, Callable[[int], CoroutineType[Any, Any, str]])
+    assert guarded_sync(1) == "1"
