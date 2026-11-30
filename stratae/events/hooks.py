@@ -105,31 +105,47 @@ type _Returns = Awaitable[None] | None
 """What a hook returns: `None`, or on an async bus an awaitable resolving to it."""
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, init=False)
 class Hooks[Payload, Result]:
     """
     Hooks run around publishing or handling an event, sync or async.
 
     Typed by the event's payload and the result the hooks see: what emitting returns for publish
-    hooks, and what the handler returns for handle hooks.
+    hooks, and what the handler returns for handle hooks. Hooks taking a wider payload or result
+    serve a narrower one, so `Hooks[object, object]` can be passed with any event.
     """
 
-    before: tuple[Callable[["AnyEvent", Payload], _Returns], ...] = ()
+    before: tuple[Callable[["AnyEvent", Payload], _Returns], ...]
     """Run before the call; one raising stops it."""
-    success: tuple[Callable[["AnyEvent", Payload, Result], _Returns], ...] = ()
+    success: tuple[Callable[["AnyEvent", Payload, Result], _Returns], ...]
     """Run with the reply after the call returns; errors are logged."""
-    failure: tuple[Callable[["AnyEvent", Payload, Exception], _Returns], ...] = ()
+    failure: tuple[Callable[["AnyEvent", Payload, Exception], _Returns], ...]
     """Run with the error after the call raises an `Exception`; errors are logged."""
-    complete: tuple[Callable[["AnyEvent", Payload, BaseException | None], _Returns], ...] = ()
+    complete: tuple[Callable[["AnyEvent", Payload, BaseException | None], _Returns], ...]
     """Run last, always, with the call's error or `None`; errors are logged."""
     has_async: bool = field(init=False, repr=False, compare=False)
     """Whether any hook is async, so a sync bus can refuse them."""
 
-    def __post_init__(self) -> None:
-        """Freeze each slot as a tuple, refusing a lone hook, and note whether any is async."""
-        for slot in _SLOTS:
-            hooks = checked_callables(getattr(self, slot), f"Hooks {slot}=")
-            object.__setattr__(self, slot, hooks)
+    def __init__(
+        self,
+        before: tuple[Callable[["AnyEvent", Payload], _Returns], ...] = (),
+        success: tuple[Callable[["AnyEvent", Payload, Result], _Returns], ...] = (),
+        failure: tuple[Callable[["AnyEvent", Payload, Exception], _Returns], ...] = (),
+        complete: tuple[Callable[["AnyEvent", Payload, BaseException | None], _Returns], ...] = (),
+    ) -> None:
+        """
+        Freeze each slot as a tuple, refusing a lone hook, and note whether any is async.
+
+        :param before: Run before the call; one raising stops it.
+        :param success: Run with the reply after the call returns.
+        :param failure: Run with the error after the call raises an `Exception`.
+        :param complete: Run last, always, with the call's error or `None`.
+        :raises TypeError: If a slot is a single callable or a string, or holds something that
+            isn't callable.
+        """
+        slots = (before, success, failure, complete)
+        for slot, hooks in zip(_SLOTS, slots, strict=True):
+            object.__setattr__(self, slot, checked_callables(hooks, f"Hooks {slot}="))
         is_async = any(is_async_callable(hook) for slot in _SLOTS for hook in getattr(self, slot))
         object.__setattr__(self, "has_async", is_async)
 

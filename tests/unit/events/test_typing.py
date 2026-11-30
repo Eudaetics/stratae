@@ -34,6 +34,8 @@ Binding:
 Hooks:
 - Hooks passed to handle, bind and emit are typed by the event's payload and reply.
 - A hook typed loosely, for any event, fits every event.
+- Hooks typed for any payload and result, as Hooks[object, object], are passed to handle,
+  bind and emit for any event, on either direct bus.
 
 Built-in dispatchers:
 - Each fits its pattern for any payload and reply type, returning what the pattern emits.
@@ -326,6 +328,35 @@ def test_hooks_typed_by_event() -> None:
     # Assert
     assert_type(place(item="desk"), _Order)
     assert_type(order, _Order)
+
+
+async def test_shared_hooks_fit_every_event() -> None:
+    """
+    Hooks typed for any payload and result should be shared across events.
+
+    Given: One Hooks[object, object], whose hooks take any payload and result
+    When: It's passed to handle, bind and emit for a request and a pub/sub event, on both
+        direct buses
+    Then: The calls type-check, so pyright accepts the wider hooks for each narrower event
+    """
+    # Arrange
+    bus = DirectBus()
+    async_bus = AsyncDirectBus()
+    audit: Hooks[object, object] = Hooks(success=(_audit_any,))
+
+    # Act
+    bus.handle(_place_order, _make_order, hooks=audit)
+    bus.handle(_order_placed, _on_placed, hooks=audit)
+    place = bus.bind(_place_order, factory=_PlaceOrder, hooks=audit)
+    order = bus.emit(_place_order, _PlaceOrder("lamp"), hooks=audit)
+    bus.emit(_order_placed, _OrderPlaced("lamp"), hooks=audit)
+    async_bus.handle(_place_order, _make_order, hooks=audit)
+    reply = await async_bus.emit(_place_order, _PlaceOrder("desk"), hooks=audit)
+
+    # Assert
+    assert_type(place(item="desk"), _Order)
+    assert_type(order, _Order)
+    assert_type(reply, _Order)
 
 
 def _publish[S](event: PubSub[S, Any], payload: S, *, hooks: Hooks[S, None] | None = None) -> None:
