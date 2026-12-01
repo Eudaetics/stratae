@@ -255,7 +255,8 @@ class RabbitMQPublisher:
         with self._routing:
             routes = self._routes.adding(event, config, made)
             self._routes = routes
-        return routes.by_event[event]
+        _, route = routes.by_event[event]
+        return route
 
     async def emit[Payload](
         self,
@@ -294,7 +295,8 @@ class RabbitMQPublisher:
         if routed is None:
             _PUBLISHES(event)
             raise LookupError(_NO_ROUTE.format(event.name))
-        await self._emit_on(routed, event, payload, hooks, envelope, headers)
+        _, route = routed
+        await self._emit_on(route, event, payload, hooks, envelope, headers)
 
     def _emit_on[Payload](
         self,

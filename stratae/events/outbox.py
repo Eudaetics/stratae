@@ -104,7 +104,6 @@ from collections.abc import (
     AsyncGenerator,
     Awaitable,
     Callable,
-    Coroutine,
     Iterable,
     Mapping,
     Sequence,
@@ -139,21 +138,19 @@ from stratae.events.pipeline import (
     Outgoing,
     Publishing,
     Send,
-    publish_enveloped_async,
 )
 from stratae.events.protocols import (
     Addressed,
     Destination,
     EmitCallable,
     Encoded,
-    EventType,
     Operation,
     Serializer,
     Serializing,
     destination_of,
     reserved_for,
 )
-from stratae.events.routes import Routes
+from stratae.events.routes import Outbound, Routes, emit_on
 from stratae.kind import ASYNC
 
 _log = logging.getLogger(__name__)
@@ -170,6 +167,7 @@ _ROUTE_TAKEN = (
 _UNKNOWN_ROUTE = "no outbox binding for route {!r}; bind it before the relay starts"
 
 _NO_ROUTE = "no outbox route for {!r}; route or bind it to an OutboxConfig before emitting it"
+
 
 _IN_FLIGHT = "max_in_flight must be at least 1, got {}"
 
@@ -407,21 +405,10 @@ class OutboxConfig[Target]:
 
 
 @dataclass(frozen=True, slots=True)
-class _Route[Target]:
-    """One outbox route: its name, event, config, record writer and reserved header names."""
-
-    name: str
-    event: PubSub[Any, Any]
-    config: OutboxConfig[Target]
-    send: Send[OutboxConfig[Target], Envelope]
-    reserved: frozenset[str]
-
-
-@dataclass(frozen=True, slots=True)
 class _Routing[Target]:
     """An outbox's routes and their names, swapped whole, so a reader sees both or neither."""
 
-    routes: Routes[PubSub[Any, Any], OutboxConfig[Target], _Route[Target]]
+    routes: Routes[PubSub[Any, Any], OutboxConfig[Target], Outbound[OutboxConfig[Target]]]
     """Each event's route, for emits."""
     names: Mapping[str, tuple[PubSub[Any, Any], Target]]
     """Each route's event and publisher config by name, for the relay."""
@@ -510,7 +497,9 @@ class OutboxProducer[Target]:
         """
         self._route(event, config)
 
-    def _route(self, event: PubSub[Any, Any], config: OutboxConfig[Target]) -> _Route[Target]:
+    def _route(
+        self, event: PubSub[Any, Any], config: OutboxConfig[Target]
+    ) -> Outbound[OutboxConfig[Target]]:
         """
         Return the event's route, adding it if the event has none.
 
@@ -523,7 +512,7 @@ class OutboxProducer[Target]:
         name = config.route or event.name
         target = config.config
         reserved = reserved_for(target, self._envelope_factory.headers)
-        route = _Route(name, event, config, self._writer(name, target), reserved)
+        route = Outbound(self._writer(name, target), reserved, lambda _: config)
         with self._routing:
             current = self._routes
             routed = current.routes.routed(event, config)
@@ -561,7 +550,8 @@ class OutboxProducer[Target]:
         :raises TypeError: If the event isn't {py:class}`PubSub <stratae.events.patterns.PubSub>`.
         :raises ValueError: If the event, or the route's name, is already routed elsewhere.
         """
-        return Emitter(ASYNC, partial(self._emit_on, self._route(event, config)))
+        route = self._route(event, config)
+        return Emitter(ASYNC, partial(emit_on, self._publishing, self._envelope_factory, route))
 
     @overload
     def bind[**P, Payload](
@@ -631,36 +621,12 @@ class OutboxProducer[Target]:
         :raises TypeError: If the event isn't {py:class}`PubSub <stratae.events.patterns.PubSub>`.
         :raises LookupError: If the event has no route.
         """
-        route = self._routes.routes.by_event.get(event)
-        if route is None:
+        routed = self._routes.routes.by_event.get(event)
+        if routed is None:
             _HOLDS(event)
             raise LookupError(_NO_ROUTE.format(event.name))
-        await self._emit_on(route, event, payload, hooks=hooks)
-
-    def _emit_on[Payload](
-        self,
-        route: _Route[Target],
-        event: EventType[Payload, Any, Any, Any],
-        payload: Payload,
-        *,
-        hooks: Hooks[Payload, Any] | None = None,
-    ) -> Coroutine[Any, Any, None]:
-        """
-        Write a payload to the outbox on a route that's already registered.
-
-        Typed for any event, so `emitter` can hand it to `bind`. Only PubSub events reach it:
-        `bind` and `emit` take nothing else, and refuse anything else at runtime.
-        """
-        return publish_enveloped_async(
-            self._publishing,
-            self._envelope_factory,
-            route.send,
-            route.reserved,
-            event,
-            payload,
-            route.config,
-            hooks,
-        )
+        _, route = routed
+        await emit_on(self._publishing, self._envelope_factory, route, event, payload, hooks)
 
     async def _write(
         self,
