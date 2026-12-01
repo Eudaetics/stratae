@@ -70,6 +70,7 @@ from stratae.integrations.rabbitmq import (
     RabbitMQConsumer,
     RabbitMQPublisher,
 )
+from stratae.kind import ASYNC, SYNC
 from stratae.middleware import chain
 
 _HEADERS = EnvelopeHeaders()
@@ -163,7 +164,7 @@ def test_direct_bus_spans(provider: TracerProvider, exporter: InMemorySpanExport
     """
     # Arrange
     seen: list[Envelope | None] = []
-    bus = DirectBus(envelope_factory=EnvelopeFactory(), middleware=tracing(provider))
+    bus = DirectBus(envelope_factory=EnvelopeFactory(), middleware=tracing(SYNC, provider))
     bus.handle(_order_placed, lambda order: seen.append(Envelope.current()))
 
     # Act
@@ -196,7 +197,7 @@ def test_direct_bus_spans_nest(provider: TracerProvider, exporter: InMemorySpanE
     """
     # Arrange
     shipped = PubSub(name="shipped")
-    bus = DirectBus(envelope_factory=EnvelopeFactory(), middleware=tracing(provider))
+    bus = DirectBus(envelope_factory=EnvelopeFactory(), middleware=tracing(SYNC, provider))
     ship = bus.bind(shipped)
     bus.handle(shipped, lambda: None)
     bus.handle(_order_placed, lambda order: ship())
@@ -235,7 +236,7 @@ async def test_async_bus_concurrent_emits(provider: TracerProvider, exporter: In
     async def handler(order: _OrderPlaced) -> None:
         await asyncio.sleep(0)
 
-    bus = AsyncDirectBus(middleware=tracing(provider, asynchronous=True))
+    bus = AsyncDirectBus(middleware=tracing(ASYNC, provider))
     bus.handle(_order_placed, handler)
     tracer = provider.get_tracer("test")
 
@@ -269,7 +270,7 @@ def test_failing_handler_recorded(provider: TracerProvider, exporter: InMemorySp
     def fail(order: _OrderPlaced) -> None:
         raise _OutOfStock()
 
-    bus = DirectBus(middleware=tracing(provider))
+    bus = DirectBus(middleware=tracing(SYNC, provider))
     bus.handle(_order_placed, fail)
 
     # Act
@@ -299,7 +300,7 @@ def test_builtin_error_named_bare(provider: TracerProvider, exporter: InMemorySp
     def fail(order: _OrderPlaced) -> None:
         raise KeyError(order.order_id)
 
-    bus = DirectBus(middleware=tracing(provider))
+    bus = DirectBus(middleware=tracing(SYNC, provider))
     bus.handle(_order_placed, fail)
 
     # Act
@@ -341,9 +342,7 @@ async def test_publish_span(
         message's envelope ids, and the message's headers carry the span's context
     """
     # Arrange
-    publisher = RabbitMQPublisher(
-        _URL, serializer=_encode, middleware=tracing(provider, asynchronous=True)
-    )
+    publisher = RabbitMQPublisher(_URL, serializer=_encode, middleware=tracing(ASYNC, provider))
 
     # Act
     publisher.route(_order_placed, RabbitMQConfig("events", "order.placed"))
@@ -389,9 +388,7 @@ async def test_publish_span_default_exchange(
     Then: The span is named after the routing key, or amq.default without one
     """
     # Arrange
-    publisher = RabbitMQPublisher(
-        _URL, serializer=_encode, middleware=tracing(provider, asynchronous=True)
-    )
+    publisher = RabbitMQPublisher(_URL, serializer=_encode, middleware=tracing(ASYNC, provider))
 
     # Act
     publisher.route(_order_placed, RabbitMQConfig(exchange, routing_key))
@@ -417,9 +414,7 @@ async def test_republish_links_to_creation(
         message's headers still carry the write's context
     """
     # Arrange
-    publisher = RabbitMQPublisher(
-        _URL, serializer=_encode, middleware=tracing(provider, asynchronous=True)
-    )
+    publisher = RabbitMQPublisher(_URL, serializer=_encode, middleware=tracing(ASYNC, provider))
     created: dict[str, str] = {}
     with provider.get_tracer("test").start_as_current_span("write") as write:
         propagate.inject(created)
@@ -479,9 +474,7 @@ async def test_process_span(
         child, with the messaging attributes and the message's envelope ids
     """
     # Arrange
-    consumer = RabbitMQConsumer(
-        _URL, deserializer=_decode, middleware=tracing(provider, asynchronous=True)
-    )
+    consumer = RabbitMQConsumer(_URL, deserializer=_decode, middleware=tracing(ASYNC, provider))
     consumer.handle(_order_placed, lambda order: None, config=config)
     envelope = _ENVELOPES.root()
     headers: dict[str, Any] = _HEADERS.write(envelope)
@@ -523,9 +516,7 @@ async def test_failing_consumer_handler_recorded(
     def fail(order: _OrderPlaced) -> None:
         raise _OutOfStock()
 
-    consumer = RabbitMQConsumer(
-        _URL, deserializer=_decode, middleware=tracing(provider, asynchronous=True)
-    )
+    consumer = RabbitMQConsumer(_URL, deserializer=_decode, middleware=tracing(ASYNC, provider))
     consumer.handle(_order_placed, fail, config=RabbitMQConsumeConfig("orders"))
     message = _message({})
 
@@ -558,9 +549,7 @@ async def test_outbox_write_is_create_span(
     """
     # Arrange
     store = InMemoryOutboxStore()
-    outbox = OutboxProducer[object](
-        store, lambda order: b"{}", middleware=tracing(provider, asynchronous=True)
-    )
+    outbox = OutboxProducer[object](store, lambda order: b"{}", middleware=tracing(ASYNC, provider))
 
     # Act
     outbox.route(_order_placed, OutboxConfig(_config()))
@@ -592,9 +581,9 @@ async def test_no_sdk_changes_nothing(connect_mock: AsyncMock, channel: AsyncMoc
     # Arrange
     ran: list[int] = []
     publisher = RabbitMQPublisher(
-        _URL, serializer=_encode, middleware=tracing(NoOpTracerProvider(), asynchronous=True)
+        _URL, serializer=_encode, middleware=tracing(ASYNC, NoOpTracerProvider())
     )
-    bus = DirectBus(middleware=tracing(NoOpTracerProvider()))
+    bus = DirectBus(middleware=tracing(SYNC, NoOpTracerProvider()))
     bus.handle(_order_placed, lambda order: ran.append(order.order_id))
 
     # Act
@@ -636,7 +625,7 @@ def test_undescribed_config(
         traced as a publish
     """
     # Arrange
-    middleware = tracing(provider)
+    middleware = tracing(SYNC, provider)
     publish = PublishCall(_order_placed, config, _OrderPlaced(1))
 
     # Act
@@ -673,7 +662,7 @@ def test_described_config_gets_messaging_attributes(
     # Arrange
     destination = Destination("testmq", "orders", attributes={"messaging.testmq.lane": 3})
     config = _QueueConfig(destination)
-    middleware = tracing(provider)
+    middleware = tracing(SYNC, provider)
     publish = PublishCall(_order_placed, config, _OrderPlaced(1))
 
     # Act
@@ -725,7 +714,7 @@ def test_described_config_without_name(provider: TracerProvider, exporter: InMem
     """
     # Arrange
     config = _QueueConfig(Destination("testmq"))
-    middleware = tracing(provider)
+    middleware = tracing(SYNC, provider)
     publish = PublishCall(_order_placed, config, _OrderPlaced(1))
 
     # Act
@@ -760,7 +749,7 @@ def test_creating_config_traced_as_a_write(
         written into the headers
     """
     # Arrange
-    middleware = tracing(provider)
+    middleware = tracing(SYNC, provider)
     publish = PublishCall(_order_placed, _CreatingConfig(), _OrderPlaced(1))
 
     # Act
