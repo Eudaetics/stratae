@@ -207,7 +207,7 @@ from collections.abc import Callable, Hashable
 from types import TracebackType
 from typing import Literal, NoReturn, cast, get_args, overload
 
-from stratae._checked import checked_callables
+from stratae.callables import checked_callables
 from stratae.lifecycle._decorators import AsyncCacheDecorator, CacheDecorator
 from stratae.lifecycle._middleware import (
     AsyncGeneratorFn,

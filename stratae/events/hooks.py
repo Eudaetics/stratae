@@ -85,8 +85,7 @@ from inspect import isawaitable
 from types import CoroutineType
 from typing import TYPE_CHECKING, NoReturn
 
-from stratae._checked import checked_callables
-from stratae.callables import is_async_callable
+from stratae.callables import checked_callables, is_async_callable
 
 if TYPE_CHECKING:
     from stratae.events.protocols import AnyEvent

@@ -15,6 +15,10 @@ something else, since that callable may still give it.
 the callable `is_async_callable` inspects, and the one to check for its kind, such as whether
 it's a function.
 
+{py:func}`checked_callables` checks a tuple of callables Stratae is given, such as hooks or
+middleware. It refuses a lone callable or a string with {py:exc}`NotATupleError`, and an item
+that isn't callable with {py:exc}`NotCallableError`. Both are `TypeError`s.
+
 {py:class}`SyncFn` and {py:class}`AsyncFn` type a callable that takes either kind, by what
 its call gives: its result, or an awaitable of it. A parameter typed as their union is
 narrowed by `is_async_callable` both ways: to `AsyncFn` when it's true, and to `SyncFn` when
@@ -52,7 +56,7 @@ False
 The last is false because calling `Client` builds an instance; it doesn't give a coroutine.
 """
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from enum import Enum
 from functools import partial
 from inspect import isasyncgenfunction, iscoroutinefunction, isgeneratorfunction, unwrap
@@ -171,3 +175,44 @@ def call_result(fn: Callable[..., object]) -> CallResult:
     inner = unwrap(target)
     hidden = Gives.VALUE if inner is target else _gives(inner)
     return CallResult(hidden, hidden=hidden is not Gives.VALUE)
+
+
+class NotATupleError(TypeError):
+    """Raised when a single callable or a string is given in place of a tuple of callables."""
+
+    def __init__(self, given_as: str) -> None:
+        """:param given_as: Where it was given, such as `"Hooks before="`."""
+        super().__init__(
+            f"{given_as} takes a tuple of callables, not a single callable or a string"
+        )
+
+
+class NotCallableError(TypeError):
+    """Raised when a tuple of callables holds something that isn't callable."""
+
+    def __init__(self, given_as: str, item: object) -> None:
+        """
+        Name where the callables were given, and the item.
+
+        :param given_as: Where it was given, such as `"Hooks before="`.
+        :param item: The item that isn't callable.
+        """
+        super().__init__(f"{given_as} holds {item!r}, which isn't callable")
+
+
+def checked_callables[T](items: Iterable[T], given_as: str) -> tuple[T, ...]:
+    """
+    Return the callables given as a tuple, refusing a single callable, a string, or a non-callable.
+
+    :param items: The callables as given, in any iterable.
+    :param given_as: Where they were given, such as `"Hooks before="`, for the error message.
+    :raises TypeError: If it's a single callable or a string, or an item isn't callable.
+    """
+    # A string would otherwise be split into its characters.
+    if callable(items) or isinstance(items, str):
+        raise NotATupleError(given_as)
+    checked = tuple(items)
+    for item in checked:
+        if not callable(item):
+            raise NotCallableError(given_as, item)
+    return checked
