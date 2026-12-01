@@ -205,7 +205,7 @@ import threading
 from abc import abstractmethod
 from collections.abc import Callable, Hashable
 from types import TracebackType
-from typing import ClassVar, Literal, NoReturn, cast, get_args, overload
+from typing import Literal, NoReturn, cast, get_args, overload
 
 from stratae._checked import checked_callables
 from stratae.lifecycle._decorators import AsyncCacheDecorator, CacheDecorator
@@ -285,8 +285,6 @@ class BaseScope[Middleware]:
     _middleware: tuple[Middleware, ...]
     _plain: bool
     """Whether activation is only setting the scope active: no parent to count, no middleware."""
-    _asynchronous: ClassVar[bool]
-    """Whether the scope can await: async cached functions and async generator middleware."""
     _slots: SlotStore
     _var: ScopeVar
     _new_slots: Callable[[], SlotStorage]
@@ -535,7 +533,6 @@ class Scope(BaseScope[ScopeMiddleware]):
 
     __slots__ = ()
 
-    _asynchronous = False
     _layers: tuple[SyncLayer["Scope"], ...]
     """Each middleware and its exit."""
 
@@ -673,7 +670,6 @@ class AsyncScope(BaseScope[AsyncScopeMiddleware]):
 
     __slots__ = ()
 
-    _asynchronous = True
     _layers: tuple[SyncLayer["AsyncScope"] | AsyncLayer["AsyncScope"], ...]
     """Each middleware, flagged by whether it's an async generator function, and its exit."""
 

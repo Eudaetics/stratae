@@ -16,6 +16,7 @@ from collections.abc import AsyncGenerator, Awaitable, Callable, Generator, Hash
 from typing import overload
 
 from stratae.callables import Gives, call_result
+from stratae.kind import ASYNC, SYNC, Kind
 from stratae.lifecycle._slots import SlotStore
 from stratae.lifecycle._wrappers import (
     Cached,
@@ -42,22 +43,22 @@ def _wrap[**P](
     store: SlotStore,
     cache_key: Callable[..., Hashable] | None,
     ignore_params: bool,
-    *,
-    can_await: bool,
+    kind: Kind,
 ) -> Cached[P, object, object]:
     """
     Wrap `func` for its scope, from what calling it gives.
 
-    :param can_await: Whether the scope can await, as an async scope can.
+    :param kind: The scope's {py:class}`Kind <stratae.kind.Kind>`. One that awaits caches
+        coroutines and async generators too.
     :raises AsyncInSyncScopeError: If `func` gives a coroutine or an async generator, and the
-        scope can't await.
+        scope's kind doesn't await.
     """
     gives, hidden = call_result(func)
     if hidden:
-        if gives.awaits and can_await:
+        if gives.awaits and kind.awaits:
             return create_checked_async_wrapper(func, store, cache_key, ignore_params)
         return create_checked_sync_wrapper(func, store, cache_key, ignore_params)
-    if gives.awaits and not can_await:
+    if gives.awaits and not kind.awaits:
         raise AsyncInSyncScopeError(func, store.name, gives)
     return _WRAPPERS[gives](func, store, cache_key, ignore_params)
 
@@ -109,7 +110,7 @@ class CacheDecorator(_CacheDecorator):
             generator.
         :raises UnreadableSignatureError: If `func`'s signature can't be read.
         """
-        return _wrap(func, self._store, self._cache_key, self._ignore_params, can_await=False)
+        return _wrap(func, self._store, self._cache_key, self._ignore_params, SYNC)
 
 
 class AsyncCacheDecorator(_CacheDecorator):
@@ -147,4 +148,4 @@ class AsyncCacheDecorator(_CacheDecorator):
             hides a function that does.
         :raises UnreadableSignatureError: If `func`'s signature can't be read.
         """
-        return _wrap(func, self._store, self._cache_key, self._ignore_params, can_await=True)
+        return _wrap(func, self._store, self._cache_key, self._ignore_params, ASYNC)

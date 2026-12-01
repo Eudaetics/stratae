@@ -17,6 +17,7 @@ from collections.abc import AsyncGenerator, Callable, Generator
 from typing import Literal, NoReturn, Protocol, TypeIs
 
 from stratae.callables import Gives, call_result
+from stratae.kind import ASYNC, SYNC, Kind
 from stratae.lifecycle._stack import (
     AsyncExit,
     SyncExit,
@@ -124,7 +125,7 @@ def sync_layers[Scope](
     for item in middleware:
         if not _gives_generator(item):
             raise MiddlewareKindError(owner, item, "a generator function")
-        found.append((_as_generator_fn(item, owner), False, _leaving(item, asynchronous=False)))
+        found.append((_as_generator_fn(item, owner), False, _leaving(item, SYNC)))
     return tuple(found)
 
 
@@ -142,7 +143,7 @@ def async_layers[Scope](
         if _gives_async_generator(item):
             found.append((_as_async_generator_fn(item, owner), True, _leaving_async(item)))
         elif _gives_generator(item):
-            found.append((_as_generator_fn(item, owner), False, _leaving(item, asynchronous=True)))
+            found.append((_as_generator_fn(item, owner), False, _leaving(item, ASYNC)))
         else:
             raise MiddlewareKindError(owner, item, "a generator function or an async one")
     return tuple(found)
@@ -174,17 +175,17 @@ def _cancelling() -> bool:
     return task is not None and task.cancelling() > 0
 
 
-def _leaving(middleware: object, asynchronous: bool) -> SyncExit:
+def _leaving(middleware: object, kind: Kind) -> SyncExit:
     """
     Return the exit for a middleware's generator, which refuses a swallowed error.
 
-    :param asynchronous: Whether an async scope holds it, so a swallowed cancellation is
-        checked against the task.
+    :param kind: The kind of the scope holding it. One that awaits checks a swallowed
+        cancellation against the task.
     """
 
     def leave(gen: Generator[object, None, object], exc: BaseException | None) -> bool:
         if exit_generator(gen, exc) and exc is not None:
-            _refuse_swallow(exc, middleware, _cancelling() if asynchronous else True)
+            _refuse_swallow(exc, middleware, _cancelling() if kind.awaits else True)
         return False
 
     return leave
