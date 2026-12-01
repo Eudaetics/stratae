@@ -31,8 +31,11 @@ RabbitMQPublisher:
   with its key, has its exchange as its destination, and is Addressed.
 - A routing-key function publishes each message with its own key, and publish middleware sees
   that message's concrete config.
-- An Encoded payload is published as its bytes, at its address if it has one; on a
-  routing-key function route, one without an address raises ValueError and isn't published.
+- An Encoded payload is published as its bytes, at its address if it has one, on either kind
+  of route; on a routing-key function route, one without an address raises ValueError and
+  isn't published.
+- An emitter's call with an Encoded payload without an address, on a routing-key function
+  route, raises nothing when called; the ValueError is raised when it's awaited.
 - The outbox stores a record's routing key as its address, and the relay publishes it there.
 - Awaiting a factory-bound callable produced by bind constructs and publishes the payload.
 - emit declares an exchange_type-carrying config's exchange once, before
@@ -647,10 +650,11 @@ async def test_emit_sends_encoded_payloads_as_they_are(
     An Encoded payload should be published as its bytes, at its address if it has one.
 
     Given: One event routed to a fixed key, and another to a routing-key function
-    When: Encoded payloads are emitted: on the fixed route, then on the function route with an
-          address, then without one
-    Then: Both addressed bodies are published unchanged, the second at its address; the one
-          without an address raises ValueError and isn't published
+    When: Encoded payloads are emitted: on the fixed route without an address and with one,
+          then on the function route with an address, then without one
+    Then: The bodies are published unchanged, each with an address at it, even on the fixed
+          route; the one without an address on the function route raises ValueError and isn't
+          published
     """
     # Arrange
     by_order = PubSub(_OrderPlaced, name="by_order")
@@ -660,6 +664,7 @@ async def test_emit_sends_encoded_payloads_as_they_are(
     # Act
     async with publisher:
         await publisher.emit(_order_placed, Encoded(b"fixed"))
+        await publisher.emit(_order_placed, Encoded(b"redirected", "order.audit"))
         await publisher.emit(by_order, Encoded(b"addressed", "order.7"))
         with pytest.raises(ValueError, match="needs its address"):
             await publisher.emit(by_order, Encoded(b"lost"))
@@ -668,7 +673,35 @@ async def test_emit_sends_encoded_payloads_as_they_are(
     published = [
         (call.args[0], call.kwargs["routing_key"]) for call in channel.basic_publish.await_args_list
     ]
-    assert published == [(b"fixed", "order.placed"), (b"addressed", "order.7")]
+    assert published == [
+        (b"fixed", "order.placed"),
+        (b"redirected", "order.audit"),
+        (b"addressed", "order.7"),
+    ]
+
+
+async def test_emitter_raises_an_unaddressed_payload_when_awaited(
+    publisher: RabbitMQPublisher, channel: AsyncMock
+):
+    """
+    An emitter's call should raise a payload's missing address when awaited, not when called.
+
+    Given: A connected publisher's emitter for an event routed by a routing-key function
+    When: Its call is given an Encoded payload without an address, then awaited
+    Then: The call returns; awaiting it raises ValueError, and nothing is published
+    """
+    # Arrange
+    by_order = PubSub(_OrderPlaced, name="by_order")
+    emitter = publisher.emitter(by_order, RabbitMQConfig("events", lambda order: "never.used"))
+
+    # Act
+    async with publisher:
+        unaddressed = emitter.call(by_order, Encoded(b"lost"))  # pyright: ignore[reportArgumentType]
+
+        # Assert
+        with pytest.raises(ValueError, match="needs its address"):
+            await unaddressed
+    channel.basic_publish.assert_not_awaited()
 
 
 async def test_outbox_relays_to_each_records_address(
