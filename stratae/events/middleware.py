@@ -248,4 +248,4 @@ class Middleware:
             *(self.publish if publish else ()),
             *(self.handle if handle else ()),
         )
-        refuse_kind(selected, bus, kind.awaits)
+        refuse_kind(selected, bus, kind)

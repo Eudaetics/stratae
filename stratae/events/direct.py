@@ -236,9 +236,9 @@ def _sync_publisher(
 ) -> _Publish:
     """Return a sync bus's pipeline entry point, with its middleware and envelopes bound."""
     if factory is None:
-        bare: Publishing[None, None] = Publishing(middleware, asynchronous=False)
+        bare: Publishing[None, None] = Publishing(middleware, SYNC)
         return partial(publish, bare)
-    enveloped: Publishing[None, Envelope] = Publishing(middleware, asynchronous=False)
+    enveloped: Publishing[None, Envelope] = Publishing(middleware, SYNC)
     return partial(publish_enveloped, enveloped, factory)
 
 
@@ -247,9 +247,9 @@ def _async_publisher(
 ) -> _Publish:
     """Return an async bus's pipeline entry point, with its middleware and envelopes bound."""
     if factory is None:
-        bare: Publishing[None, None] = Publishing(middleware, asynchronous=True)
+        bare: Publishing[None, None] = Publishing(middleware, ASYNC)
         return partial(publish_async, bare)
-    enveloped: Publishing[None, Envelope] = Publishing(middleware, asynchronous=True)
+    enveloped: Publishing[None, Envelope] = Publishing(middleware, ASYNC)
     return partial(publish_enveloped_async, enveloped, factory)
 
 

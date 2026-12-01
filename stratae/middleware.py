@@ -27,6 +27,7 @@ So a scope's middleware is a generator function instead, as
 from collections.abc import Callable
 
 from stratae.callables import Gives, call_result
+from stratae.kind import Kind
 
 type Next[Call, Result] = Callable[[Call], Result]
 """The rest of the chain, as a middleware is given it: the next middleware, or else the call."""
@@ -55,25 +56,24 @@ class MiddlewareKindError(TypeError):
         super().__init__(f"{owner} middleware must be {wanted}, not {middleware!r}")
 
 
-def refuse_kind(
-    middleware: tuple[Callable[..., object], ...], owner: str, asynchronous: bool
-) -> None:
+def refuse_kind(middleware: tuple[Callable[..., object], ...], owner: str, kind: Kind, /) -> None:
     """
     Refuse a middleware `owner` can't run.
 
-    An async owner takes only an `async def`, and a sync owner only a function returning a value.
-    So a generator function, or a `contextlib` context manager, is refused by either.
+    An owner whose kind awaits takes only an `async def`, and one whose kind doesn't only a
+    function returning a value. So a generator function, or a `contextlib` context manager, is
+    refused by either.
 
     :param middleware: The middleware.
     :param owner: What runs it, for the error message.
-    :param asynchronous: Whether `owner` runs middleware asynchronously.
+    :param kind: The owner's {py:class}`Kind <stratae.kind.Kind>`.
     :raises MiddlewareKindError: If a middleware is of the wrong kind.
     """
-    wanted = Gives.COROUTINE if asynchronous else Gives.VALUE
+    wanted = Gives.COROUTINE if kind.awaits else Gives.VALUE
     for item in middleware:
         if call_result(item).gives is not wanted:
-            kind = "an async def" if asynchronous else "a sync function returning a value"
-            raise MiddlewareKindError(owner, item, kind)
+            takes = "an async def" if kind.awaits else "a sync function returning a value"
+            raise MiddlewareKindError(owner, item, takes)
 
 
 def chain[Call, Run, Result](

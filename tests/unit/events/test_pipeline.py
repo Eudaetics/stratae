@@ -21,6 +21,7 @@ import pytest
 from stratae.events import Hooks, PublishCall, PubSub
 from stratae.events.envelope import EnvelopeHeaders
 from stratae.events.pipeline import Outgoing, Publishing, publish
+from stratae.kind import SYNC
 
 _HEADERS = EnvelopeHeaders()
 """The default names an envelope travels under."""
@@ -72,7 +73,7 @@ def test_publish_nests_middleware_outside_hooks(
     stack = (middleware,) if with_middleware else ()
 
     # Act
-    publishing: Publishing[None, None] = Publishing(stack)
+    publishing: Publishing[None, None] = Publishing(stack, SYNC)
     reply = publish(
         publishing, call, _HEADERS.names, _order_placed, _Order("lamp"), None, hooks=hooks
     )
@@ -96,7 +97,7 @@ def test_publish_middleware_adds_headers() -> None:
     def trace(call: PublishCall, next: Callable[[PublishCall], Any]) -> Any:
         return next(call.with_headers({"traceparent": "00-trace"}))
 
-    publishing: Publishing[None, None] = Publishing((trace,))
+    publishing: Publishing[None, None] = Publishing((trace,), SYNC)
 
     # Act
     publish(
@@ -134,7 +135,7 @@ def test_publish_refuses_reserved_header_after_middleware(source: str) -> None:
         return next(call if given else call.with_headers({"X-Attempts": 1}))
 
     hooks = Hooks[_Order, None](before=(lambda event, payload: ran.append("hook"),))
-    publishing: Publishing[None, None] = Publishing((add,))
+    publishing: Publishing[None, None] = Publishing((add,), SYNC)
     reserved = _HEADERS.names | {"x-attempts"}
 
     # Act / Assert
