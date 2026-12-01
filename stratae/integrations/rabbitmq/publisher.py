@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from functools import partial
 from typing import TYPE_CHECKING, Any, Literal, overload
 
@@ -17,7 +16,6 @@ from stratae.events import (
     Encoded,
     Envelope,
     EnvelopeFactory,
-    EventType,
     NoPayload,
     PubSub,
     Serializer,
@@ -28,8 +26,8 @@ from stratae.events.by_pattern import ByPattern
 from stratae.events.exceptions import NotConnectedError, UnroutableError
 from stratae.events.hooks import Hooks
 from stratae.events.middleware import Middleware
-from stratae.events.pipeline import Outgoing, Publishing, publish_enveloped_async
-from stratae.events.routes import Routes
+from stratae.events.pipeline import Outgoing, Publishing
+from stratae.events.routes import Outbound, Routes, emit_on
 from stratae.integrations.rabbitmq._link import RECONNECT, Link
 from stratae.integrations.rabbitmq._topology import declare
 from stratae.integrations.rabbitmq._wire import stamp
@@ -61,37 +59,39 @@ _TOPOLOGY_NEEDS_QUEUE = (
 )
 
 
-@dataclass(frozen=True, slots=True)
-class _Keyed:
-    """A route whose messages each get their routing key from their payload."""
+def _publishes(event: AnyEvent, config: RabbitMQConfig) -> Callable[[Any], RabbitMQPublish]:
+    """
+    Return what makes each message's publish config, from its payload.
 
-    route: RabbitMQConfig
-    """The route."""
-    key: Callable[[Any], str]
-    """Gives each message's routing key from its payload."""
-
-
-type _Route = RabbitMQPublish | _Keyed
-"""
-An event's route: what each of its messages is published as, when they share a routing key,
-or how to make it from the payload.
-"""
-
-
-def _route_of(config: RabbitMQConfig) -> _Route:
-    """Return the route a config describes, settling a fixed routing key once."""
+    A fixed routing key is settled once. An `Encoded` payload's address, if it has one, is its
+    routing key on either kind of route. A key function's route needs one.
+    """
     key = config.routing_key
-    return RabbitMQPublish(config, key) if isinstance(key, str) else _Keyed(config, key)
+    if isinstance(key, str):
+        return partial(_fixed_key, RabbitMQPublish(config, key))
+    return partial(_payload_key, config, key, event.name)
 
 
-@dataclass(frozen=True, slots=True)
-class _Routed:
-    """An event's route, and the header names an emit on it can't be given or have added."""
+def _fixed_key(publish: RabbitMQPublish, payload: Any) -> RabbitMQPublish:
+    """Give a fixed-key route's config, or an `Encoded` payload's address if it has one."""
+    if isinstance(payload, Encoded) and payload.address is not None:
+        return RabbitMQPublish(publish.route, payload.address)
+    return publish
 
-    route: _Route
-    """What each message is published as, or how to make it from the payload."""
-    reserved: frozenset[str]
-    """The envelope's header names, and the ones the route's config reserves."""
+
+def _payload_key(
+    config: RabbitMQConfig, key: Callable[[Any], str], event: str, payload: Any
+) -> RabbitMQPublish:
+    """
+    Return a payload's publish config, its routing key given by `key`, or its `Encoded` address.
+
+    :raises ValueError: If an `Encoded` payload has no address.
+    """
+    if isinstance(payload, Encoded):
+        if payload.address is None:
+            raise ValueError(_NO_ADDRESS.format(event))
+        return RabbitMQPublish(config, payload.address)
+    return RabbitMQPublish(config, key(payload))
 
 
 _PUBLISHES: ByPattern[bool] = ByPattern(
@@ -171,7 +171,7 @@ class RabbitMQPublisher:
         )
         self._envelope_factory = envelope_factory
         self._serializer = serializer
-        self._routes: Routes[PubSub[Any, Any], RabbitMQConfig, _Routed] = Routes()
+        self._routes: Routes[PubSub[Any, Any], RabbitMQConfig, Outbound[RabbitMQPublish]] = Routes()
         self._routing = threading.Lock()
         self._declared: set[str] = set()
         self._link = Link("publisher", url, reconnect, self._declare_topology, self._declared.clear)
@@ -240,7 +240,7 @@ class RabbitMQPublisher:
         """
         self._route(event, config)
 
-    def _route(self, event: PubSub[Any, Any], config: RabbitMQConfig) -> _Routed:
+    def _route(self, event: PubSub[Any, Any], config: RabbitMQConfig) -> Outbound[RabbitMQPublish]:
         """
         Return the event's route, adding it if the event has none.
 
@@ -251,7 +251,8 @@ class RabbitMQPublisher:
         routed = self._routes.routed(event, config)
         if routed is not None:
             return routed
-        made = _Routed(_route_of(config), reserved_for(config, self._envelope_factory.headers))
+        reserved = reserved_for(config, self._envelope_factory.headers)
+        made = Outbound(self._send, reserved, _publishes(event, config))
         with self._routing:
             routes = self._routes.adding(event, config, made)
             self._routes = routes
@@ -296,48 +297,12 @@ class RabbitMQPublisher:
             _PUBLISHES(event)
             raise LookupError(_NO_ROUTE.format(event.name))
         _, route = routed
-        await self._emit_on(route, event, payload, hooks, envelope, headers)
-
-    def _emit_on[Payload](
-        self,
-        routed: _Routed,
-        event: EventType[Payload, Any, Any, Any],
-        payload: Payload | Encoded,
-        /,
-        hooks: Hooks[Payload, None] | None = None,
-        envelope: Envelope | None = None,
-        headers: Mapping[str, object] | None = None,
-    ) -> Coroutine[Any, Any, None]:
-        """
-        Publish a payload on a route that's already registered, returning the pipeline's emit.
-
-        Typed for any event, so `emitter` can hand it to `bind`. Only PubSub events reach it:
-        `bind`, `emit` and `emitter` take nothing else, and refuse anything else at runtime.
-
-        :raises ValueError: If the route is keyed by its payload and an `Encoded` payload has
-            no address.
-        """
-        route = routed.route
-        if isinstance(payload, Encoded):
-            address = payload.address
-            if address is not None:
-                publish = RabbitMQPublish(route.route, address)
-            elif isinstance(route, _Keyed):
-                raise ValueError(_NO_ADDRESS.format(event.name))
-            else:
-                publish = route
-        elif isinstance(route, _Keyed):
-            publish = RabbitMQPublish(route.route, route.key(payload))
-        else:
-            publish = route
-        return publish_enveloped_async(
+        await emit_on(
             self._publishing,
             self._envelope_factory,
-            self._send,
-            routed.reserved,
+            route,
             event,
             payload,
-            publish,
             hooks,
             envelope,
             headers,
@@ -385,7 +350,8 @@ class RabbitMQPublisher:
             {py:class}`PubSub <stratae.events.patterns.PubSub>`.
         :raises ValueError: If the event is already routed to a different config.
         """
-        return Emitter(ASYNC, partial(self._emit_on, self._route(event, config)))
+        route = self._route(event, config)
+        return Emitter(ASYNC, partial(emit_on, self._publishing, self._envelope_factory, route))
 
     @overload
     def bind[**P, Payload](
