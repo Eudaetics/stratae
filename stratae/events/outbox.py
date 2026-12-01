@@ -510,7 +510,7 @@ class OutboxProducer[Target]:
         """
         middleware.require(type(self).__name__, ASYNC, handle=False)
         self._publishing: Publishing[OutboxConfig[Target], Envelope] = Publishing(
-            middleware.publish, asynchronous=True
+            middleware.publish, ASYNC
         )
         self._envelope_factory = envelope_factory
         self._store = store

@@ -35,6 +35,7 @@ from stratae.events.middleware import (
     from_fields,
 )
 from stratae.events.protocols import AnyEvent
+from stratae.kind import Kind
 from stratae.middleware import chain
 
 _RESERVED = "{!r} is a header the bus sets itself, so it can't be given or added"
@@ -177,20 +178,16 @@ class Publishing[PublishConfig, Enveloped: Envelope | None]:
     chained: Callable[[PublishCall, _Sending[PublishConfig, Enveloped]], Any]
     """The middleware composed around sending, built once."""
 
-    def __init__(
-        self, middleware: tuple[PublishMiddleware, ...], *, asynchronous: bool = False
-    ) -> None:
+    def __init__(self, middleware: tuple[PublishMiddleware, ...], kind: Kind, /) -> None:
         """
         Describe how an adapter emits.
 
         :param middleware: The adapter's publish middleware, outermost first.
-        :param asynchronous: Whether the adapter emits asynchronously.
+        :param kind: The adapter's {py:class}`Kind <stratae.kind.Kind>`. One that awaits
+            finishes its emits with an async send.
         """
         self.middleware = middleware
-        if asynchronous:
-            self.chained = chain(middleware, _finish_send_async)
-        else:
-            self.chained = chain(middleware, _finish_send)
+        self.chained = chain(middleware, _finish_send_async if kind.awaits else _finish_send)
 
 
 def _stamped(headers: Mapping[str, object] | None) -> Mapping[str, object]:

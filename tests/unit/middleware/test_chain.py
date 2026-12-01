@@ -26,6 +26,7 @@ from typing import Any
 
 import pytest
 
+from stratae.kind import ASYNC, SYNC, Kind
 from stratae.middleware import MiddlewareKindError, chain, refuse_kind
 
 type _Middleware = Callable[[Any, Callable[[Any], Any]], Any]
@@ -196,11 +197,11 @@ async def _async(call: Any, next: Callable[[Any], Awaitable[Any]]) -> Any:
 
 
 @pytest.mark.parametrize(
-    ("asynchronous", "middleware", "wanted"),
-    [(False, _async, "a sync function"), (True, _sync, "an async def")],
+    ("kind", "middleware", "wanted"),
+    [(SYNC, _async, "a sync function"), (ASYNC, _sync, "an async def")],
     ids=["sync-owner", "async-owner"],
 )
-def test_refuse_kind(asynchronous: bool, middleware: Any, wanted: str):
+def test_refuse_kind(kind: Kind, middleware: Any, wanted: str):
     """
     An owner should refuse middleware of the wrong kind, naming it and the kind it takes.
 
@@ -209,8 +210,8 @@ def test_refuse_kind(asynchronous: bool, middleware: Any, wanted: str):
     Then: MiddlewareKindError names the owner, the middleware and the kind wanted, and the
         right kind passes
     """
-    right = _async if asynchronous else _sync
-    refuse_kind((right,), "owner", asynchronous)
+    right = _async if kind.awaits else _sync
+    refuse_kind((right,), "owner", kind)
 
     with pytest.raises(MiddlewareKindError, match=rf"owner middleware must be {wanted}"):
-        refuse_kind((right, middleware), "owner", asynchronous)
+        refuse_kind((right, middleware), "owner", kind)

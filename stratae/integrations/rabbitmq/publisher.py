@@ -155,7 +155,7 @@ class RabbitMQPublisher:
             if config.queue is None:
                 raise ValueError(_TOPOLOGY_NEEDS_QUEUE)
         self._publishing: Publishing[RabbitMQPublish, Envelope] = Publishing(
-            middleware.publish, asynchronous=True
+            middleware.publish, ASYNC
         )
         self._envelope_factory = envelope_factory
         self._serializer = serializer
