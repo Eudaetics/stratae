@@ -102,21 +102,20 @@ scheduled shipment for order 1
 
 import threading
 from collections.abc import Awaitable, Callable, Collection, Coroutine, Generator
-from dataclasses import dataclass
 from functools import partial
 from inspect import markcoroutinefunction
 from types import CoroutineType
 from typing import Any, NoReturn, Protocol, overload
 
+from stratae.callables import is_async_callable
 from stratae.events.binding import Emitter, bind
 from stratae.events.by_pattern import ByPattern
-from stratae.events.dispatch import Dispatch, Dispatcher
+from stratae.events.dispatch import ASYNC_DISPATCHERS, SYNC_DISPATCHERS, Dispatch, Dispatcher
 from stratae.events.envelope import Envelope, EnvelopeFactory
 from stratae.events.exceptions import DuplicateHandlerError
 from stratae.events.handler import AsyncHandler, Handler, Handlers, SyncHandler
 from stratae.events.handling import wrap_handler
 from stratae.events.hooks import Hooks
-from stratae.events.kind import ASYNC, SYNC, Kind
 from stratae.events.middleware import (
     NO_HEADERS,
     HandleCall,
@@ -141,6 +140,7 @@ from stratae.events.protocols import (
     SignalEvent,
     reserved_for,
 )
+from stratae.kind import ASYNC, SYNC, Kind
 
 _NONE_RESERVED: frozenset[str] = frozenset()
 """What a bus that opens no envelope reserves: no header names."""
@@ -253,23 +253,6 @@ def _async_publisher(
     return partial(publish_enveloped_async, enveloped, factory)
 
 
-@dataclass(frozen=True, slots=True)
-class _Running:
-    """What differs between a sync and an async direct bus, as a value."""
-
-    kind: Kind
-    """Its kind: default dispatchers, the handlers it accepts, and whether it awaits."""
-    publisher: Callable[[tuple[PublishMiddleware, ...], EnvelopeFactory | None], _Publish]
-    """Builds its pipeline entry from its publish middleware and envelope factory."""
-
-
-_SYNC = _Running(SYNC, _sync_publisher)
-"""How a DirectBus runs."""
-
-_ASYNC = _Running(ASYNC, _async_publisher)
-"""How an AsyncDirectBus runs."""
-
-
 def _sender(route: _Route) -> _Delivers:
     """Return what dispatches a message to the route's handlers, current when it's sent."""
 
@@ -285,10 +268,10 @@ class _Core:
     """
     Handler registry and pattern dispatch, for a sync or an async direct bus.
 
-    How the bus runs, a `_Running` value, gives its kind and its shared emit. The kind gives
-    its default dispatchers, which handlers it refuses, whether it refuses async hooks, the
-    middleware it takes, and how handlers fit that middleware. Patterns the bus is given are
-    added to its kind's, later pairs winning.
+    Whether the bus's kind awaits decides its default dispatchers, its shared emit, which
+    handlers it refuses, whether it refuses async hooks, the middleware it takes, and how
+    handlers fit that middleware. Each is picked once, when the core is built. Patterns the
+    bus is given are added to its defaults, later pairs winning.
 
     An emit called directly goes through `emit`, which looks the event up and refuses one the
     bus can't dispatch. A bound callable emits through `emitter`'s emitter instead, which
@@ -301,6 +284,7 @@ class _Core:
     __slots__ = (
         "_awaits",
         "_dispatchers",
+        "_kind",
         "_middleware",
         "_name",
         "_plain",
@@ -308,13 +292,12 @@ class _Core:
         "_registering",
         "_reserved",
         "_routes",
-        "_running",
     )
 
     def __init__(
         self,
         name: str,
-        running: _Running,
+        kind: Kind,
         factory: EnvelopeFactory | None,
         dispatchers: Collection[Dispatch],
         middleware: Middleware,
@@ -323,22 +306,24 @@ class _Core:
         Create the core of a bus.
 
         :param name: The bus's class name, for error messages.
-        :param running: How the bus runs: its kind and its pipeline entry.
-        :param dispatchers: Pattern and dispatcher pairs added to the kind's; later pairs win.
+        :param kind: The bus's kind, whose facts pick how it runs.
+        :param dispatchers: Pattern and dispatcher pairs added to the defaults; later pairs win.
         :raises MiddlewareKindError: If any middleware is the wrong kind for the bus.
         """
-        middleware.require(name, running.kind)
+        middleware.require(name, kind)
         self._name = name
-        self._running = running
-        self._awaits = running.kind.awaits
+        self._kind = kind
+        self._awaits = kind.awaits
         self._routes: dict[AnyEvent, _Route] = {}
         self._registering = threading.Lock()
-        table = (*running.kind.dispatchers, *dispatchers)
+        defaults = ASYNC_DISPATCHERS if kind.awaits else SYNC_DISPATCHERS
+        table = (*defaults, *dispatchers)
         self._dispatchers: Callable[[AnyEvent], Dispatcher[Any]] = ByPattern(
             name, ((d.pattern, d.dispatcher) for d in table), reason=_ADD_A_DISPATCHER
         ).__call__
         self._middleware = middleware
-        self._publish = running.publisher(middleware.publish, factory)
+        publisher = _async_publisher if kind.awaits else _sync_publisher
+        self._publish = publisher(middleware.publish, factory)
         self._plain = not (middleware.publish or middleware.handle) and factory is None
         self._reserved = _NONE_RESERVED if factory is None else reserved_for(None, factory.headers)
 
@@ -368,7 +353,7 @@ class _Core:
                 raise TypeError(_REFUSED.format(name, f"hooks for {event.name!r}"))
             return publish_(route.send, reserved, event, payload, None, hooks)
 
-        return Emitter(self._running.kind, emit_routed)
+        return Emitter(self._kind, emit_routed)
 
     def _route(self, event: AnyEvent) -> _Route:
         """
@@ -400,13 +385,12 @@ class _Core:
 
         :raises DuplicateHandlerError: If the event already has an equal handler.
         """
-        kind = self._running.kind
-        if not kind.accepts(fn):
+        if not self._awaits and is_async_callable(fn):
             raise TypeError(_REFUSED.format(self._name, "handlers"))
         route = self._route(config)
         if hooks is not None:
             self.check_hooks(config, hooks)
-        handler = wrap_handler(config, fn, config, hooks, self._middleware.handle, kind)
+        handler = wrap_handler(config, fn, config, hooks, self._middleware.handle, self._kind)
         with self._registering:
             if handler in route.handlers:
                 raise DuplicateHandlerError(config.name, fn)
@@ -492,7 +476,7 @@ class DirectBus:
         middleware: Middleware = Middleware(),
     ) -> None:
         """Create a bus, optionally with envelope tracking, more patterns and middleware."""
-        self._core = _Core("DirectBus", _SYNC, envelope_factory, dispatchers, middleware)
+        self._core = _Core("DirectBus", SYNC, envelope_factory, dispatchers, middleware)
 
     def emit[Payload, Result](
         self,
@@ -704,7 +688,7 @@ class AsyncDirectBus:
         """Create a bus, optionally with envelope tracking, more patterns and middleware."""
         self._core = _Core(
             "AsyncDirectBus",
-            _ASYNC,
+            ASYNC,
             envelope_factory,
             dispatchers,
             middleware,

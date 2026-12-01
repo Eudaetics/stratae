@@ -20,9 +20,9 @@ meets a bus, typed by that event; {py:class}`Middleware <stratae.events.middlewa
 wraps every emit and handler call on a bus.
 {py:mod}`failure <stratae.events.failure>` decides what a consumer does with a message whose
 handling failed.
-{py:class}`Kind <stratae.events.kind.Kind>` holds what differs between running sync and
-async, as {py:data}`SYNC <stratae.events.kind.SYNC>` and
-{py:data}`ASYNC <stratae.events.kind.ASYNC>`.
+{py:class}`Kind <stratae.kind.Kind>` says whether an owner awaits what it runs, as
+{py:data}`SYNC <stratae.kind.SYNC>` and {py:data}`ASYNC <stratae.kind.ASYNC>`, and is
+importable from here too.
 
 ````{example} Create event triggering a logging event
 ```{code-block} python
@@ -72,7 +72,9 @@ created user: ada
 ````
 """
 
-from .binding import Emitter, bind, bind_async, bind_sync
+from stratae.kind import ASYNC, SYNC, Kind
+
+from .binding import Emitter, bind
 from .direct import AsyncDirectBus, DirectBus
 from .dispatch import (
     Dispatch,
@@ -87,7 +89,6 @@ from .dispatch import (
 from .envelope import Envelope, EnvelopeFactory, EnvelopeHeaders
 from .handler import AsyncHandler, Handler, Handlers, SyncHandler
 from .hooks import Hooks
-from .kind import ASYNC, SYNC, Kind
 from .middleware import HandleCall, HandleMiddleware, Middleware, PublishCall, PublishMiddleware
 from .patterns import Immutable, NoPayload, PubSub, Request
 from .protocols import (
@@ -163,8 +164,6 @@ __all__ = [
     "SignalEvent",
     "SyncHandler",
     "bind",
-    "bind_async",
-    "bind_sync",
     "destination_of",
     "dispatch_request",
     "dispatch_request_async",

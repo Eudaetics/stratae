@@ -42,6 +42,7 @@ autodoc2_packages = [
     {"path": "../stratae/depends", "module": "stratae.depends"},
     {"path": "../stratae/events", "module": "stratae.events"},
     {"path": "../stratae/integrations", "module": "stratae.integrations"},
+    {"path": "../stratae/kind.py", "module": "stratae.kind"},
     {"path": "../stratae/lifecycle", "module": "stratae.lifecycle"},
     {"path": "../stratae/middleware.py", "module": "stratae.middleware"},
 ]
