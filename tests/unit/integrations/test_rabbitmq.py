@@ -26,6 +26,7 @@ RabbitMQPublisher:
   a different config raises ValueError.
 - emitter routes the event, and bound with bind publishes as bind does; it refuses a
   different config with ValueError.
+- A bound emit publishes on the route its emitter holds, without looking its event up.
 - A config whose routing key is a function addresses each payload, gives a message's config
   with its key, has its exchange as its destination, and is Addressed.
 - A routing-key function publishes each message with its own key, and publish middleware sees
@@ -125,6 +126,7 @@ from stratae.events import (
 from stratae.events.envelope import EnvelopeHeaders
 from stratae.events.exceptions import AlreadyConnectedError, NotConnectedError, UnroutableError
 from stratae.events.outbox import InMemoryOutboxStore, OutboxConfig, OutboxProducer, OutboxRelay
+from stratae.events.routes import Routes
 from stratae.integrations.rabbitmq import (
     ConnectionState,
     RabbitMQConfig,
@@ -497,6 +499,28 @@ async def test_emitter_routes_and_publishes(publisher: RabbitMQPublisher, channe
     assert (call.kwargs["exchange"], call.kwargs["routing_key"]) == ("events", "order.placed")
     with pytest.raises(ValueError, match="_OrderPlaced"):
         publisher.emitter(_order_placed, RabbitMQConfig("events", "other"))
+
+
+async def test_bound_emit_holds_its_route(publisher: RabbitMQPublisher, channel: AsyncMock):
+    """
+    A bound emit should publish on the route its emitter holds, without looking its event up.
+
+    Given: An event bound through its emitter, then the publisher's routes emptied
+    When: The bound callable is awaited, and the event is emitted directly
+    Then: The bound emit publishes to the route's exchange and key; the direct one finds no route
+    """
+    # Arrange
+    place = bind(_order_placed, publisher.emitter(_order_placed, _config))
+    publisher._routes = Routes()  # pyright: ignore[reportPrivateUsage]
+
+    # Act / Assert
+    async with publisher:
+        await place(_OrderPlaced(7))
+        with pytest.raises(LookupError, match="no route"):
+            await publisher.emit(_order_placed, _OrderPlaced(8))
+    call = channel.basic_publish.await_args
+    assert (call.kwargs["exchange"], call.kwargs["routing_key"]) == ("events", "order.placed")
+    assert channel.basic_publish.await_count == 1
 
 
 async def test_emit_publishes_empty_body_for_signal_event(

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Iterable, Mapping
+import threading
+from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING, Any, Literal, overload
 
 from aiormq.exceptions import PublishError
@@ -15,6 +17,7 @@ from stratae.events import (
     Encoded,
     Envelope,
     EnvelopeFactory,
+    EventType,
     NoPayload,
     PubSub,
     Serializer,
@@ -26,6 +29,7 @@ from stratae.events.exceptions import NotConnectedError, UnroutableError
 from stratae.events.hooks import Hooks
 from stratae.events.middleware import Middleware
 from stratae.events.pipeline import Outgoing, Publishing, publish_enveloped_async
+from stratae.events.routes import Routes
 from stratae.integrations.rabbitmq._link import RECONNECT, Link
 from stratae.integrations.rabbitmq._topology import declare
 from stratae.integrations.rabbitmq._wire import stamp
@@ -52,8 +56,6 @@ _NO_ADDRESS = "{!r} is routed by a function of its payload, so an Encoded payloa
 
 _NO_ROUTE = "no route for {!r}; route or bind it to a RabbitMQConfig before emitting it"
 
-_ROUTE_TAKEN = "{!r} is already routed to another RabbitMQConfig; give it one route per publisher"
-
 _TOPOLOGY_NEEDS_QUEUE = (
     "a publisher's topology declares queues for consumers, so each config needs a named queue"
 )
@@ -76,10 +78,20 @@ or how to make it from the payload.
 """
 
 
-def _route(config: RabbitMQConfig) -> _Route:
+def _route_of(config: RabbitMQConfig) -> _Route:
     """Return the route a config describes, settling a fixed routing key once."""
     key = config.routing_key
     return RabbitMQPublish(config, key) if isinstance(key, str) else _Keyed(config, key)
+
+
+@dataclass(frozen=True, slots=True)
+class _Routed:
+    """An event's route, and the header names an emit on it can't be given or have added."""
+
+    route: _Route
+    """What each message is published as, or how to make it from the payload."""
+    reserved: frozenset[str]
+    """The envelope's header names, and the ones the route's config reserves."""
 
 
 _PUBLISHES: ByPattern[bool] = ByPattern(
@@ -159,7 +171,8 @@ class RabbitMQPublisher:
         )
         self._envelope_factory = envelope_factory
         self._serializer = serializer
-        self._routes: dict[AnyEvent, tuple[_Route, frozenset[str]]] = {}
+        self._routes: Routes[PubSub[Any, Any], RabbitMQConfig, _Routed] = Routes()
+        self._routing = threading.Lock()
         self._declared: set[str] = set()
         self._link = Link("publisher", url, reconnect, self._declare_topology, self._declared.clear)
 
@@ -225,11 +238,24 @@ class RabbitMQPublisher:
             {py:class}`PubSub <stratae.events.patterns.PubSub>`.
         :raises ValueError: If the event is already routed to a different config.
         """
+        self._route(event, config)
+
+    def _route(self, event: PubSub[Any, Any], config: RabbitMQConfig) -> _Routed:
+        """
+        Return the event's route, adding it if the event has none.
+
+        :raises TypeError: If the event isn't {py:class}`PubSub <stratae.events.patterns.PubSub>`.
+        :raises ValueError: If the event is already routed to a different config.
+        """
         _PUBLISHES(event)
-        reserved = reserved_for(config, self._envelope_factory.headers)
-        routed = self._routes.setdefault(event, (_route(config), reserved))
-        if routed[0].route != config:
-            raise ValueError(_ROUTE_TAKEN.format(event.name))
+        routed = self._routes.routed(event, config)
+        if routed is not None:
+            return routed
+        made = _Routed(_route_of(config), reserved_for(config, self._envelope_factory.headers))
+        with self._routing:
+            routes = self._routes.adding(event, config, made)
+            self._routes = routes
+        return routes.by_event[event]
 
     async def emit[Payload](
         self,
@@ -264,11 +290,32 @@ class RabbitMQPublisher:
         :raises aiormq.exceptions.ChannelClosed: If the channel closes before the broker
             confirms, e.g. because the exchange doesn't exist.
         """
-        routed = self._routes.get(event)
+        routed = self._routes.by_event.get(event)
         if routed is None:
             _PUBLISHES(event)
             raise LookupError(_NO_ROUTE.format(event.name))
-        route, reserved = routed
+        await self._emit_on(routed, event, payload, hooks, envelope, headers)
+
+    def _emit_on[Payload](
+        self,
+        routed: _Routed,
+        event: EventType[Payload, Any, Any, Any],
+        payload: Payload | Encoded,
+        /,
+        hooks: Hooks[Payload, None] | None = None,
+        envelope: Envelope | None = None,
+        headers: Mapping[str, object] | None = None,
+    ) -> Coroutine[Any, Any, None]:
+        """
+        Publish a payload on a route that's already registered, returning the pipeline's emit.
+
+        Typed for any event, so `emitter` can hand it to `bind`. Only PubSub events reach it:
+        `bind`, `emit` and `emitter` take nothing else, and refuse anything else at runtime.
+
+        :raises ValueError: If the route is keyed by its payload and an `Encoded` payload has
+            no address.
+        """
+        route = routed.route
         if isinstance(payload, Encoded):
             address = payload.address
             if address is not None:
@@ -281,11 +328,11 @@ class RabbitMQPublisher:
             publish = RabbitMQPublish(route.route, route.key(payload))
         else:
             publish = route
-        await publish_enveloped_async(
+        return publish_enveloped_async(
             self._publishing,
             self._envelope_factory,
             self._send,
-            reserved,
+            routed.reserved,
             event,
             payload,
             publish,
@@ -336,8 +383,7 @@ class RabbitMQPublisher:
             {py:class}`PubSub <stratae.events.patterns.PubSub>`.
         :raises ValueError: If the event is already routed to a different config.
         """
-        self.route(event, config)
-        return Emitter(ASYNC, self.emit)
+        return Emitter(ASYNC, partial(self._emit_on, self._route(event, config)))
 
     @overload
     def bind[**P, Payload](
