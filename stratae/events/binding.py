@@ -2,10 +2,9 @@
 Callable facades that bind an event definition to a concrete emitter.
 
 {py:func}`bind` binds an event to an {py:class}`Emitter`: a call paired with its
-{py:class}`Kind <stratae.events.kind.Kind>`, which says whether the call is sync or async.
-`bind` hands the event and the call to the kind's binding function, {py:func}`bind_sync` or
-{py:func}`bind_async`, so a sync emitter gives a sync callable and an async one an async
-callable, whose factory may be async too. An adapter's `emitter` method gives its
+{py:class}`Kind <stratae.kind.Kind>`, which says whether the call is sync or async. A
+kind that awaits gives an async callable, whose factory may be async too. Any other gives a
+sync callable. An adapter's `emitter` method gives its
 `Emitter` for an event, routed if the adapter routes, and its own `bind` method binds that.
 A plain function is bound by pairing it with its kind, as `Emitter(SYNC, emit)`.
 
@@ -72,7 +71,7 @@ from dataclasses import dataclass
 from functools import partial
 from inspect import Parameter, Signature, signature
 from types import NoneType
-from typing import TYPE_CHECKING, Any, cast, overload
+from typing import Any, cast, overload
 
 from stratae.callables import is_async_callable
 from stratae.events.hooks import Hooks
@@ -84,9 +83,7 @@ from stratae.events.protocols import (
     PayloadEvent,
     SignalEvent,
 )
-
-if TYPE_CHECKING:
-    from stratae.events.kind import Kind
+from stratae.kind import Kind
 
 _SYNC_FACTORY_REQUIRED = (
     "a sync emitter needs a sync factory; resolve async work outside the factory, or bind an"
@@ -152,13 +149,13 @@ class Emitter[Call]:
     """
     An emitter: a call paired with its kind.
 
-    The kind says whether the call is sync or async, and holds the function that binds an
-    event to it, so {py:func}`bind` never inspects the call. A producer's `emitter` method gives
+    The kind says whether the call is sync or async, so {py:func}`bind` never inspects the
+    call. A producer's `emitter` method gives
     one for an event. Pair a plain function with its kind to bind it, as `Emitter(SYNC, emit)`.
     """
 
-    kind: "Kind"
-    """Whether `call` is sync or async, and how an event is bound to it."""
+    kind: Kind
+    """Whether `call` is sync or async."""
     call: Call
     """Emits an event: an {py:class}`Emit <stratae.events.protocols.Emit>`, or an
     {py:class}`EmitCallable <stratae.events.protocols.EmitCallable>` taking hooks too."""
@@ -263,8 +260,8 @@ def bind(
     """
     Bind an event to an emitter, sync or async as its kind says.
 
-    The emitter's kind binds the event to its call: a sync kind gives a sync callable, and an
-    async kind an async callable, whose factory may be async too.
+    An emitter whose kind awaits gives an async callable, whose factory may be async too. Any
+    other gives a sync callable.
 
     :param event: The event to bind.
     :param emitter: The {py:class}`Emitter`: its call takes the event and payload, and, only if
@@ -280,10 +277,11 @@ def bind(
     if not isinstance(emitter, Emitter):
         raise TypeError(_EMITTER_REQUIRED)
     checked = cast("Emitter[Callable[..., Any]]", emitter)
-    return checked.kind.bind(event, checked.call, factory, hooks)
+    binding = _bind_async if checked.kind.awaits else _bind_sync
+    return binding(event, checked.call, factory, hooks)
 
 
-def bind_sync(
+def _bind_sync(
     event: AnyEvent,
     call: Callable[..., Any],
     factory: Callable[..., Any] | None,
@@ -291,11 +289,7 @@ def bind_sync(
     /,
 ) -> Callable[..., Any]:
     """
-    Bind an event to a sync call, as a sync kind does.
-
-    It's the binding function of {py:data}`SYNC <stratae.events.kind.SYNC>`. Bind an event with
-    {py:func}`bind`; this is for composing a {py:class}`Kind <stratae.events.kind.Kind>` of
-    your own.
+    Bind an event to a sync call, for an emitter whose kind doesn't await.
 
     :param event: The event to bind.
     :param call: The emitter's call.
@@ -330,7 +324,7 @@ def bind_sync(
     return _typed(construct, _factory_parameters(factory), event)
 
 
-def bind_async(
+def _bind_async(
     event: AnyEvent,
     call: Callable[..., Awaitable[Any]],
     factory: Callable[..., Any] | None,
@@ -338,11 +332,7 @@ def bind_async(
     /,
 ) -> Callable[..., Awaitable[Any]]:
     """
-    Bind an event to an async call, as an async kind does.
-
-    It's the binding function of {py:data}`ASYNC <stratae.events.kind.ASYNC>`. Bind an event
-    with {py:func}`bind`; this is for composing a {py:class}`Kind <stratae.events.kind.Kind>` of
-    your own.
+    Bind an event to an async call, for an emitter whose kind awaits.
 
     :param event: The event to bind.
     :param call: The emitter's call, returning an awaitable.

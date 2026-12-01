@@ -253,6 +253,25 @@ False
 
 {doc}`Full reference <apidocs/stratae.callables/stratae.callables>`
 
+### Kind
+
+Whether an owner awaits what it runs, as a value of facts. `SYNC` doesn't await, and `ASYNC` does. The events buses, bindings and middleware each pick what differs by rules from a kind's facts, so a kind defined by its facts is treated as the built-in one with the same facts.
+
+````{example} Choosing by a kind's facts
+```{code-block} python
+from stratae.kind import ASYNC, SYNC
+
+print(SYNC.awaits)
+print(ASYNC.awaits)
+```
+```{output}
+False
+True
+```
+````
+
+{doc}`Full reference <apidocs/stratae.kind/stratae.kind>`
+
 ### Backoff
 
 How long to wait after each failure, as a value. `delay(n)` is the wait after the nth failure in a row, or `None` once there are no retries left. A backoff holds no progress of its own, so whatever retries keeps the count. The outbox relay and the RabbitMQ adapters each take one. `Exponential` never runs out, and `Limited` gives any backoff a number of retries.
@@ -342,6 +361,7 @@ lifecycle <apidocs/stratae.lifecycle/stratae.lifecycle>
 events <apidocs/stratae.events/stratae.events>
 checks <apidocs/stratae.checks/stratae.checks>
 callables <apidocs/stratae.callables/stratae.callables>
+kind <apidocs/stratae.kind/stratae.kind>
 context <apidocs/stratae.context/stratae.context>
 middleware <apidocs/stratae.middleware/stratae.middleware>
 backoff <apidocs/stratae.backoff/stratae.backoff>

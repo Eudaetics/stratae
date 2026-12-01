@@ -21,7 +21,6 @@ from stratae.events.failure import DeadLetter, Drop, Reject, Retry, failure_acti
 from stratae.events.handler import invoke
 from stratae.events.handling import wrap_handler
 from stratae.events.hooks import Hooks
-from stratae.events.kind import ASYNC
 from stratae.events.middleware import HandleCall, Middleware, from_fields
 from stratae.integrations.rabbitmq._link import RECONNECT, Link
 from stratae.integrations.rabbitmq._retry import retry_queue_name
@@ -34,6 +33,7 @@ from stratae.integrations.rabbitmq._wire import (
 )
 from stratae.integrations.rabbitmq.config import RabbitMQConsumeConfig
 from stratae.integrations.rabbitmq.connection import ConnectionState
+from stratae.kind import ASYNC
 
 if TYPE_CHECKING:
     from aiormq.abc import AbstractChannel, DeliveredMessage

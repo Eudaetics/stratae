@@ -133,7 +133,6 @@ from stratae.events.envelope import Envelope, EnvelopeFactory
 from stratae.events.exceptions import NotConnectedError
 from stratae.events.failure import Retry, failure_action, failure_reason
 from stratae.events.hooks import Hooks
-from stratae.events.kind import ASYNC
 from stratae.events.middleware import Middleware
 from stratae.events.patterns import NoPayload, PubSub
 from stratae.events.pipeline import (
@@ -155,6 +154,7 @@ from stratae.events.protocols import (
     destination_of,
     reserved_for,
 )
+from stratae.kind import ASYNC
 
 _log = logging.getLogger(__name__)
 

@@ -24,7 +24,6 @@ from stratae.events.binding import Emitter, bind
 from stratae.events.by_pattern import ByPattern
 from stratae.events.exceptions import NotConnectedError, UnroutableError
 from stratae.events.hooks import Hooks
-from stratae.events.kind import ASYNC
 from stratae.events.middleware import Middleware
 from stratae.events.pipeline import Outgoing, Publishing, publish_enveloped_async
 from stratae.integrations.rabbitmq._link import RECONNECT, Link
@@ -36,6 +35,7 @@ from stratae.integrations.rabbitmq.config import (
     RabbitMQPublish,
 )
 from stratae.integrations.rabbitmq.connection import ConnectionState
+from stratae.kind import ASYNC
 
 if TYPE_CHECKING:
     from aiormq.abc import AbstractChannel

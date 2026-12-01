@@ -27,9 +27,9 @@ from stratae.callables import is_async_callable
 from stratae.events.calls import deferred, hooked, hooked_async, payload_call
 from stratae.events.handler import AsyncHandler, Handler, SyncHandler
 from stratae.events.hooks import Hooks
-from stratae.events.kind import Kind
 from stratae.events.middleware import HandleCall, HandleMiddleware
 from stratae.events.protocols import AnyEvent
+from stratae.kind import Kind
 from stratae.middleware import chain
 
 _RELABELLED = (
@@ -121,8 +121,8 @@ def wrap_handler[HandlerConfig](
     :param config: The handler's routing config.
     :param hooks: The handler's hooks, or `None`.
     :param middleware: The adapter's handle middleware, outermost first.
-    :param kind: The adapter's {py:class}`Kind <stratae.events.kind.Kind>`, which fits the call
-        to its middleware.
+    :param kind: The adapter's {py:class}`Kind <stratae.kind.Kind>`. One that awaits defers a
+        sync call, so its middleware can await it.
     :returns: The handler to register, taking the message being handled.
     :raises TypeError: If `fn`, a hook or `config` is unhashable.
     """
@@ -131,7 +131,8 @@ def wrap_handler[HandlerConfig](
     call, is_async = _payload_call_in(hooks, event, fn)
     message_call = unpacking(call)
     if middleware:
-        message_call, is_async = kind.fitted(message_call, is_async)
+        if kind.awaits and not is_async:
+            message_call, is_async = deferred(message_call), True
         message_call = handled(middleware, message_call)
     if is_async:
         return AsyncHandler(fn, hooks, message_call, config)
