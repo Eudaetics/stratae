@@ -115,6 +115,7 @@ from stratae.integrations.rabbitmq import (
     RabbitMQFailurePolicy,
     RabbitMQPublisher,
 )
+from stratae.kind import ASYNC
 from stratae.lifecycle import AsyncScope
 
 pytestmark = pytest.mark.rabbitmq
@@ -1571,11 +1572,11 @@ async def test_trace_spans_request_publish_and_handler(broker: _Broker):
     provider, exporter, ended = _traced()
     handled: list[Message] = []
     consumer = RabbitMQConsumer(
-        _URL, deserializer=msgspec.json.decode, middleware=tracing(provider, asynchronous=True)
+        _URL, deserializer=msgspec.json.decode, middleware=tracing(ASYNC, provider)
     )
     consumer.handle(message_event, handled.append, config=RabbitMQConsumeConfig(queue))
     publisher = RabbitMQPublisher(
-        _URL, serializer=msgspec.json.encode, middleware=tracing(provider, asynchronous=True)
+        _URL, serializer=msgspec.json.encode, middleware=tracing(ASYNC, provider)
     )
 
     async def place_order(request: Request) -> PlainTextResponse:
@@ -1622,13 +1623,13 @@ async def test_outbox_trace_links_relay_to_write(broker: _Broker):
     provider, exporter, ended = _traced()
     store = InMemoryOutboxStore()
     outbox = OutboxProducer[RabbitMQConfig](
-        store, msgspec.json.encode, middleware=tracing(provider, asynchronous=True)
+        store, msgspec.json.encode, middleware=tracing(ASYNC, provider)
     )
     send = outbox.bind(
         message_event, factory=Message, config=OutboxConfig(RabbitMQConfig("", queue))
     )
     consumer = RabbitMQConsumer(
-        _URL, deserializer=msgspec.json.decode, middleware=tracing(provider, asynchronous=True)
+        _URL, deserializer=msgspec.json.decode, middleware=tracing(ASYNC, provider)
     )
     consumer.handle(message_event, lambda message: None, config=RabbitMQConsumeConfig(queue))
     with provider.get_tracer("test").start_as_current_span("request"):
@@ -1638,7 +1639,7 @@ async def test_outbox_trace_links_relay_to_write(broker: _Broker):
     async with (
         consumer,
         RabbitMQPublisher(
-            _URL, serializer=msgspec.json.encode, middleware=tracing(provider, asynchronous=True)
+            _URL, serializer=msgspec.json.encode, middleware=tracing(ASYNC, provider)
         ) as publisher,
     ):
         await OutboxRelay(store, publisher, outbox).run_once()

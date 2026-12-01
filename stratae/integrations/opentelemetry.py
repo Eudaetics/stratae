@@ -3,9 +3,12 @@ OpenTelemetry tracing for buses, as bus middleware.
 
 {py:func}`tracing` returns {py:class}`Middleware <stratae.events.middleware.Middleware>` that
 traces every emit and handler call. Give it to a publisher, a consumer, an outbox producer
-or a direct bus. An async bus runs only async middleware, so pass `asynchronous=True` for an
+or a direct bus, with the {py:class}`Kind <stratae.kind.Kind>` that bus runs as:
+{py:data}`SYNC <stratae.kind.SYNC>` for a
+{py:class}`DirectBus <stratae.events.direct.DirectBus>`, and
+{py:data}`ASYNC <stratae.kind.ASYNC>` for an
 {py:class}`AsyncDirectBus <stratae.events.direct.AsyncDirectBus>`, an outbox producer, or a
-RabbitMQ publisher or consumer.
+RabbitMQ publisher or consumer. A kind that awaits gets async middleware.
 
 Its publish half opens a span around each emit and writes the trace context into the
 message's headers, with OpenTelemetry's configured propagators. Its handle half reads that
@@ -57,6 +60,7 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from stratae.events import DirectBus, PubSub
 from stratae.integrations.opentelemetry import tracing
+from stratae.kind import SYNC
 
 class OrderPlaced:
     def __init__(self, item: str) -> None:
@@ -67,7 +71,7 @@ provider = TracerProvider()
 provider.add_span_processor(SimpleSpanProcessor(exporter))
 
 order_placed = PubSub(OrderPlaced)
-bus = DirectBus(middleware=tracing(provider))
+bus = DirectBus(middleware=tracing(SYNC, provider))
 place_order = bus.bind(order_placed, factory=OrderPlaced)
 bus.handle(order_placed, lambda order: None)
 
@@ -98,6 +102,7 @@ from opentelemetry.util.types import AttributeValue
 from stratae.events.envelope import Envelope
 from stratae.events.middleware import HandleCall, Middleware, PublishCall
 from stratae.events.protocols import Destination, Operation, destination_of, operation_of
+from stratae.kind import Kind
 from stratae.middleware import Next
 
 _PROCESS = Operation("process", "process")
@@ -333,18 +338,17 @@ class _AsyncHandle(_HandleSpans):
             return await next(call)
 
 
-def tracing(
-    tracer_provider: TracerProvider | None = None, *, asynchronous: bool = False
-) -> Middleware:
+def tracing(kind: Kind, /, tracer_provider: TracerProvider | None = None) -> Middleware:
     """
     Return middleware tracing every emit and handler call on a bus.
 
+    :param kind: The bus's {py:class}`Kind <stratae.kind.Kind>`. One that awaits gets async
+        middleware.
     :param tracer_provider: The provider to get the tracer from; the global one if `None`.
-    :param asynchronous: Whether the middleware is for an async bus.
     :returns: {py:class}`Middleware <stratae.events.middleware.Middleware>` with a `publish`
         and a `handle` half, so it can be given to a publisher, a consumer, or both.
     """
     tracer = trace.get_tracer(__name__, tracer_provider=tracer_provider)
-    if asynchronous:
+    if kind.awaits:
         return Middleware(publish=(_AsyncPublish(tracer),), handle=(_AsyncHandle(tracer),))
     return Middleware(publish=(_Publish(tracer),), handle=(_Handle(tracer),))
