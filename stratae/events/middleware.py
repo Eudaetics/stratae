@@ -118,7 +118,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from stratae._checked import checked_callables
+from stratae.callables import checked_callables
 from stratae.kind import Kind
 from stratae.middleware import Next, refuse_kind
 
