@@ -143,7 +143,6 @@ from stratae.events.pipeline import (
 )
 from stratae.events.protocols import (
     Addressed,
-    AnyEvent,
     Destination,
     EmitCallable,
     Encoded,
@@ -154,6 +153,7 @@ from stratae.events.protocols import (
     destination_of,
     reserved_for,
 )
+from stratae.events.routes import Routes
 from stratae.kind import ASYNC
 
 _log = logging.getLogger(__name__)
@@ -170,8 +170,6 @@ _ROUTE_TAKEN = (
 _UNKNOWN_ROUTE = "no outbox binding for route {!r}; bind it before the relay starts"
 
 _NO_ROUTE = "no outbox route for {!r}; route or bind it to an OutboxConfig before emitting it"
-
-_EVENT_ROUTED = "{!r} is already routed to another OutboxConfig; give it one route per outbox"
 
 _IN_FLIGHT = "max_in_flight must be at least 1, got {}"
 
@@ -420,42 +418,13 @@ class _Route[Target]:
 
 
 @dataclass(frozen=True, slots=True)
-class _Routes[Target]:
-    """
-    Every route of an outbox producer, by name for the relay and by event for emits.
+class _Routing[Target]:
+    """An outbox's routes and their names, swapped whole, so a reader sees both or neither."""
 
-    It's never changed. Adding a route makes a new one, so a reader sees all of one or the other.
-    """
-
-    by_name: Mapping[str, tuple[PubSub[Any, Any], Target]]
-    """Each route's event and publisher config."""
-    by_event: Mapping[AnyEvent, _Route[Target]]
-    """Each event's route."""
-
-    def routed(self, event: AnyEvent, config: OutboxConfig[Target]) -> _Route[Target] | None:
-        """
-        Return the event's route, or `None` if it has none.
-
-        :raises ValueError: If the event is routed to a different config.
-        """
-        routed = self.by_event.get(event)
-        if routed is not None and routed.config != config:
-            raise ValueError(_EVENT_ROUTED.format(event.name))
-        return routed
-
-    def add(self, route: _Route[Target]) -> _Routes[Target]:
-        """
-        Return these routes with one more.
-
-        :raises ValueError: If the route's name holds another event or publisher config.
-        """
-        target = (route.event, route.config.config)
-        if self.by_name.get(route.name, target) != target:
-            raise ValueError(_ROUTE_TAKEN.format(route.name))
-        return _Routes(
-            MappingProxyType({**self.by_name, route.name: target}),
-            MappingProxyType({**self.by_event, route.event: route}),
-        )
+    routes: Routes[PubSub[Any, Any], OutboxConfig[Target], _Route[Target]]
+    """Each event's route, for emits."""
+    names: Mapping[str, tuple[PubSub[Any, Any], Target]]
+    """Each route's event and publisher config by name, for the relay."""
 
 
 class OutboxProducer[Target]:
@@ -515,7 +484,7 @@ class OutboxProducer[Target]:
         self._envelope_factory = envelope_factory
         self._store = store
         self._serializer = serializer
-        self._routes = _Routes[Target](MappingProxyType({}), MappingProxyType({}))
+        self._routes = _Routing[Target](Routes(), MappingProxyType({}))
         self._routing = threading.Lock()
 
     @property
@@ -526,7 +495,7 @@ class OutboxProducer[Target]:
     @property
     def routes(self) -> Mapping[str, tuple[PubSub[Any, Any], Target]]:
         """Each route's event and publisher config, for the relay, as they are now."""
-        return self._routes.by_name
+        return self._routes.names
 
     def route(self, event: PubSub[Any, Any], config: OutboxConfig[Target]) -> None:
         """
@@ -548,7 +517,7 @@ class OutboxProducer[Target]:
         :raises TypeError: If the event isn't {py:class}`PubSub <stratae.events.patterns.PubSub>`.
         """
         _HOLDS(event)
-        routed = self._routes.routed(event, config)
+        routed = self._routes.routes.routed(event, config)
         if routed is not None:
             return routed
         name = config.route or event.name
@@ -556,11 +525,16 @@ class OutboxProducer[Target]:
         reserved = reserved_for(target, self._envelope_factory.headers)
         route = _Route(name, event, config, self._writer(name, target), reserved)
         with self._routing:
-            routes = self._routes
-            routed = routes.routed(event, config)
+            current = self._routes
+            routed = current.routes.routed(event, config)
             if routed is not None:
                 return routed
-            self._routes = routes.add(route)
+            if current.names.get(name, (event, target)) != (event, target):
+                raise ValueError(_ROUTE_TAKEN.format(name))
+            self._routes = _Routing(
+                current.routes.adding(event, config, route),
+                MappingProxyType({**current.names, name: (event, target)}),
+            )
         return route
 
     def _writer(self, name: str, target: Target) -> Send[OutboxConfig[Target], Envelope]:
@@ -657,7 +631,7 @@ class OutboxProducer[Target]:
         :raises TypeError: If the event isn't {py:class}`PubSub <stratae.events.patterns.PubSub>`.
         :raises LookupError: If the event has no route.
         """
-        route = self._routes.by_event.get(event)
+        route = self._routes.routes.by_event.get(event)
         if route is None:
             _HOLDS(event)
             raise LookupError(_NO_ROUTE.format(event.name))
