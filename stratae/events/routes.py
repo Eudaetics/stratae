@@ -6,9 +6,8 @@ was given. {py:class}`Routes` holds each event's config and route, set once: add
 with an equal config gives the same routes back, and a different config is refused. A route,
 an {py:class}`Outbound`, holds what an emit needs beyond the config: how a message is sent, the
 header names it can't be given, and how each message's publish config is made from its payload.
-{py:func}`emit_on` emits a payload on a route. An error found before the pipeline starts, such
-as a payload's config failing to be made, is raised when the emit is awaited, as an `async def`
-would, by {py:func}`raising`.
+{py:func}`emit_on` emits a payload on a route: it makes the payload's config, raising if that
+fails, and returns the pipeline's coroutine.
 
 Values never change. The producer keeps its current `Routes` in a ref of its own, replaced
 under its own lock, and readers read it without one. What its routes are made from, which
@@ -40,10 +39,10 @@ True
 ````
 """
 
-from collections.abc import Awaitable, Callable, Generator, Mapping
+from collections.abc import Callable, Coroutine, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any, NoReturn
+from typing import Any
 
 from stratae.events.envelope import Envelope, EnvelopeFactory
 from stratae.events.hooks import Hooks
@@ -118,12 +117,13 @@ def emit_on[PublishConfig](
     hooks: Hooks[Any, Any] | None = None,
     envelope: Envelope | None = None,
     headers: Mapping[str, object] | None = None,
-) -> Awaitable[None]:
+) -> Coroutine[Any, Any, None]:
     """
     Emit a payload on a route, through the pipeline: middleware, hooks, an envelope, then `send`.
 
-    Returns the pipeline's own coroutine, so nothing runs until it's awaited. An error making the
-    payload's publish config is raised when it's awaited too.
+    Makes the payload's publish config when called, and raises if that fails. Then returns the
+    pipeline's own coroutine, so nothing else runs until it's awaited. A producer's `async def`
+    emit, or an async callable `bind` makes, raises the error when it's awaited.
 
     :param publishing: The producer's publish middleware.
     :param envelope_factory: Makes the message's envelope, unless `envelope` is given.
@@ -133,12 +133,9 @@ def emit_on[PublishConfig](
     :param hooks: Hooks run around the emit, inside its envelope.
     :param envelope: The envelope to send the message under, unchanged.
     :param headers: Headers to send the message with.
-    :returns: An awaitable of the emit.
+    :returns: The pipeline's coroutine of the emit.
+    :raises Exception: Whatever the route's `configure` raises for the payload.
     """
-    try:
-        config = route.configure(payload)
-    except Exception as error:
-        return raising(error)
     return publish_enveloped_async(
         publishing,
         envelope_factory,
@@ -146,30 +143,8 @@ def emit_on[PublishConfig](
         route.reserved,
         event,
         payload,
-        config,
+        route.configure(payload),
         hooks,
         envelope,
         headers,
     )
-
-
-def raising(error: Exception, /) -> Awaitable[NoReturn]:
-    """
-    Return an awaitable that raises `error` when it's awaited.
-
-    For an emit that finds an error before its pipeline starts, so it raises where an `async def`
-    would, when awaited, not when called.
-    """
-    return _Raising(error)
-
-
-class _Raising:
-    """An awaitable raising its error once awaited."""
-
-    __slots__ = ("_error",)
-
-    def __init__(self, error: Exception) -> None:
-        self._error = error
-
-    def __await__(self) -> Generator[Any, Any, NoReturn]:
-        raise self._error

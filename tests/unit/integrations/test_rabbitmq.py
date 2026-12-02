@@ -35,7 +35,7 @@ RabbitMQPublisher:
   of route; on a routing-key function route, one without an address raises ValueError and
   isn't published.
 - An emitter's call with an Encoded payload without an address, on a routing-key function
-  route, raises nothing when called; the ValueError is raised when it's awaited.
+  route, raises ValueError when called; a callable bound with it raises it when awaited.
 - The outbox stores a record's routing key as its address, and the relay publishes it there.
 - Awaiting a factory-bound callable produced by bind constructs and publishes the payload.
 - emit declares an exchange_type-carrying config's exchange once, before
@@ -680,25 +680,28 @@ async def test_emit_sends_encoded_payloads_as_they_are(
     ]
 
 
-async def test_emitter_raises_an_unaddressed_payload_when_awaited(
+async def test_emitter_raises_an_unaddressed_payload(
     publisher: RabbitMQPublisher, channel: AsyncMock
 ):
     """
-    An emitter's call should raise a payload's missing address when awaited, not when called.
+    An emitter's call should raise a payload's missing address; a bound callable, when awaited.
 
-    Given: A connected publisher's emitter for an event routed by a routing-key function
-    When: Its call is given an Encoded payload without an address, then awaited
-    Then: The call returns; awaiting it raises ValueError, and nothing is published
+    Given: A connected publisher's emitter for an event routed by a routing-key function, and a
+           callable bound with it
+    When: Each is given an Encoded payload without an address
+    Then: The emitter's call raises ValueError; the bound call returns, and raises it when
+          awaited; nothing is published
     """
     # Arrange
     by_order = PubSub(_OrderPlaced, name="by_order")
     emitter = publisher.emitter(by_order, RabbitMQConfig("events", lambda order: "never.used"))
+    bound: Callable[[Any], Awaitable[None]] = bind(by_order, emitter)
 
-    # Act
+    # Act / Assert
     async with publisher:
-        unaddressed = emitter.call(by_order, Encoded(b"lost"))  # pyright: ignore[reportArgumentType]
-
-        # Assert
+        with pytest.raises(ValueError, match="needs its address"):
+            emitter.call(by_order, Encoded(b"lost"))  # pyright: ignore[reportArgumentType]
+        unaddressed = bound(Encoded(b"lost"))
         with pytest.raises(ValueError, match="needs its address"):
             await unaddressed
     channel.basic_publish.assert_not_awaited()
