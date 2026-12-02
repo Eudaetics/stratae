@@ -12,9 +12,7 @@ This test suite verifies the following behaviors:
 - Routes are immutable.
 - emit_on sends a payload on a route under the config the route makes from it, the same for
   every payload or its own, and runs nothing until it's awaited.
-- An error making a payload's config is raised when the emit is awaited, not when it's called,
-  and nothing is sent.
-- raising gives an awaitable that raises its error when awaited.
+- An error making a payload's config is raised when emit_on is called, and nothing is sent.
 """
 
 import asyncio
@@ -27,7 +25,7 @@ import pytest
 from stratae.events import EnvelopeFactory, PubSub
 from stratae.events.envelope import Envelope
 from stratae.events.pipeline import Outgoing, Publishing
-from stratae.events.routes import Outbound, Routes, emit_on, raising
+from stratae.events.routes import Outbound, Routes, emit_on
 from stratae.kind import ASYNC
 
 
@@ -204,13 +202,13 @@ async def test_emit_on_makes_a_config_per_payload():
     assert sent == [("orders.a", "a"), ("orders.b", "b")]
 
 
-async def test_emit_on_raises_a_config_error_when_awaited():
+def test_emit_on_raises_a_config_error_when_called():
     """
-    An error making a payload's config should be raised when the emit is awaited.
+    An error making a payload's config should be raised when emit_on is called.
 
     Given: A route whose config function raises
     When: A payload is emitted on it
-    Then: The call returns; awaiting it raises the error, and nothing is sent
+    Then: The call raises the error, and nothing is sent
     """
     # Arrange
     sent: list[tuple[str, str]] = []
@@ -220,26 +218,7 @@ async def test_emit_on_raises_a_config_error_when_awaited():
 
     route = _route(sent, no_key)
 
-    # Act
-    emitted = emit_on(_PUBLISHING, EnvelopeFactory(), route, _order_placed, _Order("a"))
-
-    # Assert
-    with pytest.raises(KeyError, match="a"):
-        await emitted
-    assert sent == []
-
-
-async def test_raising_raises_when_awaited():
-    """
-    The awaitable raising gives should raise its error when awaited.
-
-    Given: An error
-    When: raising wraps it, and the result is awaited
-    Then: Making it raises nothing; awaiting it raises the error
-    """
-    # Arrange
-    awaitable = raising(LookupError("no route"))
-
     # Act / Assert
-    with pytest.raises(LookupError, match="no route"):
-        await awaitable
+    with pytest.raises(KeyError, match="a"):
+        _ = emit_on(_PUBLISHING, EnvelopeFactory(), route, _order_placed, _Order("a"))
+    assert sent == []
