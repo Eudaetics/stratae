@@ -8,6 +8,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, Literal, overload
 
 from aiormq.exceptions import PublishError
+from pamqp.commands import Basic
 
 from stratae.backoff import Backoff
 from stratae.events import (
@@ -309,27 +310,48 @@ class RabbitMQPublisher:
         )
 
     async def _send(self, message: Outgoing[RabbitMQPublish, Envelope]) -> None:
-        """Serialize a message's payload and publish it to its route's exchange."""
+        """Serialize a message's payload and stamp its properties, then deliver it."""
         event, publish, payload = message.event, message.config, message.payload
-        envelope, headers, route = message.envelope, message.headers, publish.route
         channel = self._link.channel
         if channel is None:
             reconnecting = self._link.state is ConnectionState.RECONNECTING
             raise NotConnectedError(_RECONNECTING if reconnecting else _NOT_CONNECTED)
-        await self._declare_exchange(channel, route)
+        route = publish.route
         body = self._encode(event, payload, route)
+        names = self._envelope_factory.headers
+        properties = stamp(route.properties, message.envelope, message.headers, names)
+        await self._deliver(channel, publish, properties, body)
+
+    async def _deliver(
+        self,
+        channel: AbstractChannel,
+        publish: RabbitMQPublish,
+        properties: Basic.Properties,
+        body: bytes,
+        /,
+    ) -> None:
+        """
+        Publish a decided message, declaring its route's exchange first, once, if it's typed.
+
+        :raises UnroutableError: If its route is `mandatory` and it reached no queue.
+        """
+        route = publish.route
+        exchange = route.exchange
+        if route.exchange_type is not None and exchange not in self._declared:
+            await channel.exchange_declare(
+                exchange, exchange_type=route.exchange_type, durable=route.exchange_durable
+            )
+            self._declared.add(exchange)
         try:
             await channel.basic_publish(
                 body,
-                exchange=route.exchange,
+                exchange=exchange,
                 routing_key=publish.routing_key,
-                properties=stamp(
-                    route.properties, envelope, headers, self._envelope_factory.headers
-                ),
+                properties=properties,
                 mandatory=route.mandatory,
             )
         except PublishError as exc:
-            raise UnroutableError(_UNROUTABLE.format(route.exchange, publish.routing_key)) from exc
+            raise UnroutableError(_UNROUTABLE.format(exchange, publish.routing_key)) from exc
 
     def emitter[Payload](
         self, event: PubSub[Payload, Any], config: RabbitMQConfig, /
@@ -404,15 +426,6 @@ class RabbitMQPublisher:
         :raises ValueError: If the event is already routed to a different config.
         """
         return bind(event, self.emitter(event, config), factory=factory, hooks=hooks)
-
-    async def _declare_exchange(self, channel: AbstractChannel, config: RabbitMQConfig) -> None:
-        """Declare config's exchange once, if it carries a type."""
-        if config.exchange_type is None or config.exchange in self._declared:
-            return
-        await channel.exchange_declare(
-            config.exchange, exchange_type=config.exchange_type, durable=config.exchange_durable
-        )
-        self._declared.add(config.exchange)
 
     def _encode(self, event: AnyEvent, payload: Any, config: RabbitMQConfig) -> bytes:
         """Serialize payload with the route's serializer or the publisher's, or pass bytes on."""
