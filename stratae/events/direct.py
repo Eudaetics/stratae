@@ -101,11 +101,9 @@ scheduled shipment for order 1
 """
 
 import threading
-from collections.abc import Awaitable, Callable, Collection, Coroutine, Generator
+from collections.abc import Awaitable, Callable, Collection
 from functools import partial
-from inspect import markcoroutinefunction
-from types import CoroutineType
-from typing import Any, NoReturn, Protocol, overload
+from typing import Any, Protocol, overload
 
 from stratae.callables import is_async_callable
 from stratae.events.binding import Emitter, bind
@@ -177,23 +175,6 @@ class _AsyncSignalHandlerDecorator[Result](Protocol):
     ) -> AsyncHandler[AnyEvent, NoPayload, [], Result]: ...
     @overload
     def __call__(self, fn: Callable[[], Result]) -> Handler[AnyEvent, NoPayload, [], Result]: ...
-
-
-class _Failed:
-    """An awaitable raising an error found while starting an emit, once it's awaited."""
-
-    __slots__ = ("_error",)
-
-    def __init__(self, error: Exception) -> None:
-        self._error = error
-
-    def __await__(self) -> Generator[Any, Any, NoReturn]:
-        raise self._error
-
-
-async def _await[Result](awaitable: Awaitable[Result]) -> Result:
-    """Await what a custom dispatcher returned, so an emit is always a coroutine."""
-    return await awaitable
 
 
 class _Delivers(Protocol):
@@ -694,21 +675,18 @@ class AsyncDirectBus:
             middleware,
         )
 
-    @markcoroutinefunction
-    def emit[Payload, Result](
+    async def emit[Payload, Result](
         self,
         event: EventType[Payload, Result, Any, Any],
         payload: Payload,
         *,
         hooks: Hooks[Payload, Result] | None = None,
-    ) -> Coroutine[Any, Any, Result]:
+    ) -> Result:
         """
-        Dispatch a payload to the event's handlers, returning a coroutine to await.
+        Dispatch a payload to the event's handlers.
 
         Pub/sub handler failures are raised together as an exception group. A responder's
-        exception propagates directly. Nothing runs, and nothing is raised, until the
-        coroutine is awaited, as if this were an `async def`. It returns the dispatch's own
-        coroutine rather than one of its own around it, which saves a coroutine per emit.
+        exception propagates directly.
 
         :param event: The event to dispatch.
         :param payload: The payload to dispatch.
@@ -718,13 +696,7 @@ class AsyncDirectBus:
         :raises MultipleRespondersError: If a request event has more than one responder.
         :raises TypeError: If the bus has no dispatcher for the event's pattern.
         """
-        try:
-            dispatched = self._core.emit(event, payload, hooks)
-        except Exception as error:
-            return _await(_Failed(error))
-        if dispatched.__class__ is CoroutineType:
-            return dispatched
-        return _await(dispatched)
+        return await self._core.emit(event, payload, hooks)
 
     def emitter[Payload, Result](
         self, event: EventType[Payload, Result, Any, Any], /
