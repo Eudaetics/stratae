@@ -1,14 +1,19 @@
 """
-Unit tests for pattern values, PubSub and Request.
+Unit tests for patterns, events and signals.
 
 This test suite verifies the following behaviors:
 
-- A request emits its reply, a command emits None, and pub/sub emits None.
+- A request emits its reply, or None without one, and pub/sub emits None.
 - A request answers and pub/sub doesn't, and neither is local only.
 - returned takes what an attached function returns.
 - Patterns are equal and hash alike when built from the same parts.
 - Patterns are frozen.
 - Each pattern meets the Pattern protocol under strict pyright.
+- pubsub and request make an event of a payload, named after it unless given a name.
+- pubsub and request make a signal when the payload is left out, and refuse one with no name.
+- request takes a reply, replying None without one.
+- Events and signals are equal and hash alike when built from the same parts, and frozen.
+- takes takes a payload of the event.
 """
 
 from dataclasses import FrozenInstanceError
@@ -16,7 +21,7 @@ from types import NoneType
 
 import pytest
 
-from stratae.messaging.event import Pattern, PubSub, Request
+from stratae.messaging.event import Event, Pattern, PubSub, Request, Signal, pubsub, request
 
 
 class _Order:
@@ -25,6 +30,10 @@ class _Order:
 
 class _Invoice:
     """Another reply type."""
+
+
+class _OrderPlaced:
+    """A payload."""
 
 
 def test_request_emits_its_reply() -> None:
@@ -40,17 +49,18 @@ def test_request_emits_its_reply() -> None:
     assert Request(_Order).emits is _Order
 
 
-def test_command_emits_none() -> None:
+def test_request_without_a_reply_emits_none() -> None:
     """
-    A request made without a reply should be a command, emitting None.
+    A request made without a reply, or with None, should emit None.
 
-    Given: A request with no reply
-    When: Its emits is read
-    Then: It's NoneType, and it equals a request replying NoneType
+    Given: A request with no reply, and one with None
+    When: Its emits is read, and they're compared
+    Then: It's NoneType, and both equal a request replying NoneType
     """
     # Act / Assert
     assert Request().emits is NoneType
     assert Request() == Request(reply=NoneType)
+    assert Request(None) == Request()
 
 
 def test_pubsub_emits_none() -> None:
@@ -145,14 +155,155 @@ def test_patterns_meet_the_protocol() -> None:
     """
     Each pattern should meet Pattern, typed by what it emits and takes.
 
-    Given: A PubSub, a request replying _Order, and a command
+    Given: A PubSub, a request replying _Order, and a request without a reply
     When: Each is assigned to a Pattern of its emits and result
     Then: Strict pyright accepts them, and each emits what it says
     """
     # Arrange
     pubsub: Pattern[None, None] = PubSub()
     request: Pattern[_Order, _Order] = Request(reply=_Order)
-    command: Pattern[None, None] = Request()
+    no_reply: Pattern[None, None] = Request()
 
     # Act / Assert
-    assert (pubsub.emits, request.emits, command.emits) == (NoneType, _Order, NoneType)
+    assert (pubsub.emits, request.emits, no_reply.emits) == (NoneType, _Order, NoneType)
+
+
+def test_pubsub_makes_an_event_named_after_its_payload() -> None:
+    """
+    Pubsub given a payload should make a pub/sub event named after the payload's type.
+
+    Given: The payload type _OrderPlaced
+    When: pubsub is called with it, with and without a name
+    Then: Each is an Event of that payload and PubSub, named after the type or as given
+    """
+    # Act
+    placed = pubsub(_OrderPlaced)
+    renamed = pubsub(_OrderPlaced, name="orders.placed")
+
+    # Assert
+    assert placed == Event("_OrderPlaced", _OrderPlaced, PubSub())
+    assert renamed == Event("orders.placed", _OrderPlaced, PubSub())
+
+
+def test_request_makes_an_event_with_or_without_a_reply() -> None:
+    """
+    Request given a payload should make a request event, replying None without a reply.
+
+    Given: The payload type _OrderPlaced
+    When: request is called with it, with a reply, without one, and with a name
+    Then: Each is an Event of that payload, its pattern a Request of the reply or of None
+    """
+    # Act
+    priced = request(_OrderPlaced, reply=_Order)
+    archived = request(_OrderPlaced)
+    renamed = request(_OrderPlaced, name="orders.price", reply=_Order)
+
+    # Assert
+    assert priced == Event("_OrderPlaced", _OrderPlaced, Request(reply=_Order))
+    assert archived == Event("_OrderPlaced", _OrderPlaced, Request())
+    assert renamed == Event("orders.price", _OrderPlaced, Request(reply=_Order))
+
+
+def test_leaving_out_the_payload_makes_a_signal() -> None:
+    """
+    Pubsub and request without a payload should make a signal of the given name.
+
+    Given: No payload, and a name
+    When: pubsub and request are called with the name, and request with a reply too
+    Then: Each is a Signal of that name and pattern
+    """
+    # Act
+    tick = pubsub(name="tick")
+    archive = request(name="archive")
+    ping = request(name="ping", reply=_Order)
+
+    # Assert
+    assert tick == Signal("tick", PubSub())
+    assert archive == Signal("archive", Request())
+    assert ping == Signal("ping", Request(reply=_Order))
+
+
+def test_a_signal_without_a_name_is_refused() -> None:
+    """
+    A signal made with no name should be refused, as it has no payload to be named after.
+
+    Given: pubsub and request
+    When: Each is called with neither a payload nor a name
+    Then: TypeError is raised, asking for a name
+    """
+    # Arrange
+    refusal = "a signal has no payload to be named after; give it a name="
+
+    # Act / Assert
+    with pytest.raises(TypeError, match=refusal):
+        pubsub()  # pyright: ignore[reportCallIssue]
+    with pytest.raises(TypeError, match=refusal):
+        request()  # pyright: ignore[reportCallIssue]
+
+
+def test_events_are_equal_and_hash_by_their_parts() -> None:
+    """
+    Events built from the same name, payload and pattern should be equal and hash alike.
+
+    Given: Two events from the same parts, and events differing in one part each
+    When: They're compared and hashed
+    Then: Same parts are equal and hash alike, and any different part isn't equal
+    """
+    # Arrange
+    placed, other_placed = pubsub(_OrderPlaced), pubsub(_OrderPlaced)
+
+    # Act / Assert
+    assert placed == other_placed
+    assert hash(placed) == hash(other_placed)
+    assert placed != pubsub(_OrderPlaced, name="other")
+    assert placed != pubsub(_Order, name="_OrderPlaced")
+    assert placed != request(_OrderPlaced)
+
+
+def test_signals_are_equal_and_hash_by_their_parts() -> None:
+    """
+    Signals built from the same name and pattern should be equal and hash alike.
+
+    Given: Two signals from the same parts, and signals differing in one part each
+    When: They're compared and hashed
+    Then: Same parts are equal and hash alike, and any different part isn't equal
+    """
+    # Arrange
+    tick, other_tick = pubsub(name="tick"), pubsub(name="tick")
+
+    # Act / Assert
+    assert tick == other_tick
+    assert hash(tick) == hash(other_tick)
+    assert tick != pubsub(name="tock")
+    assert tick != request(name="tick")
+
+
+def test_events_and_signals_are_frozen() -> None:
+    """
+    An event's and a signal's fields should not change once made.
+
+    Given: An event and a signal
+    When: Their names are assigned
+    Then: FrozenInstanceError is raised for each
+    """
+    # Arrange
+    placed = pubsub(_OrderPlaced)
+    tick = pubsub(name="tick")
+
+    # Act / Assert
+    with pytest.raises(FrozenInstanceError):
+        placed.name = "other"  # pyright: ignore[reportAttributeAccessIssue]
+    with pytest.raises(FrozenInstanceError):
+        tick.name = "other"  # pyright: ignore[reportAttributeAccessIssue]
+
+
+def test_takes_takes_a_payload() -> None:
+    """
+    Takes should take a payload of the event, and return nothing.
+
+    Given: An event of _OrderPlaced
+    When: takes is called with an _OrderPlaced
+    Then: It returns None
+    """
+    # Act / Assert
+    assert pubsub(_OrderPlaced).takes(_OrderPlaced()) is None
