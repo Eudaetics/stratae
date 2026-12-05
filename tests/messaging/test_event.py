@@ -13,14 +13,27 @@ This test suite verifies the following behaviors:
 - request takes a reply, replying None without one.
 - Events and signals are equal and hash alike when built from the same parts, and frozen.
 - takes takes a payload of the event.
+- Immediate and Transactional are delivery modes, labelled by name, and frozen values.
+- PubSub is immediate unless given a mode, which may be a user's own, and a request is always
+  immediate.
+- pubsub makes an event or signal of the mode it's given.
 """
 
-from dataclasses import FrozenInstanceError
+from dataclasses import FrozenInstanceError, dataclass
 from types import NoneType
 
 import pytest
 
-from stratae.messaging.event import Event, PubSub, Request, Signal, pubsub, request
+from stratae.messaging.event import (
+    Event,
+    Immediate,
+    PubSub,
+    Request,
+    Signal,
+    Transactional,
+    pubsub,
+    request,
+)
 
 
 class _Order:
@@ -33,6 +46,16 @@ class _Invoice:
 
 class _OrderPlaced:
     """A payload."""
+
+
+@dataclass(frozen=True, slots=True)
+class _Scheduled:
+    """A user's own delivery mode."""
+
+    @property
+    def label(self) -> str:
+        """How the mode reads."""
+        return "scheduled"
 
 
 def test_request_emits_its_reply() -> None:
@@ -289,3 +312,86 @@ def test_takes_takes_a_payload() -> None:
     """
     # Act / Assert
     assert pubsub(_OrderPlaced).takes(_OrderPlaced()) is None
+
+
+def test_modes_are_labelled_values() -> None:
+    """
+    Immediate and Transactional should be labelled by name, equal by value and frozen.
+
+    Given: Each mode, twice
+    When: Their labels are read, they're compared, and a field is assigned
+    Then: Each reads its name, equals its own kind only, and can't be changed
+    """
+    # Arrange
+    immediate, other_immediate = Immediate(), Immediate()
+    transactional, other_transactional = Transactional(), Transactional()
+
+    # Act / Assert
+    assert (immediate.label, transactional.label) == ("immediate", "transactional")
+    assert immediate == other_immediate
+    assert hash(immediate) == hash(other_immediate)
+    assert transactional == other_transactional
+    assert immediate != transactional
+    with pytest.raises(FrozenInstanceError):
+        immediate.label = "other"  # pyright: ignore[reportAttributeAccessIssue]
+
+
+def test_pubsub_is_immediate_unless_given_a_mode() -> None:
+    """
+    PubSub should be immediate when made without a mode, and hold the mode it's given.
+
+    Given: PubSub made without a mode, and with each mode
+    When: Their modes are read and they're compared
+    Then: Without one it's Immediate, and patterns of different modes aren't equal
+    """
+    # Arrange
+    plain = PubSub()
+    transactional = PubSub(Transactional())
+
+    # Act / Assert
+    assert plain.mode == Immediate()
+    assert plain == PubSub(Immediate())
+    assert transactional.mode == Transactional()
+    assert plain != transactional
+
+
+def test_pubsub_takes_a_users_own_mode() -> None:
+    """
+    PubSub should hold a mode of the user's own.
+
+    Given: A user's own mode
+    When: PubSub is made with it
+    Then: It holds that mode
+    """
+    # Act / Assert
+    assert PubSub(_Scheduled()).mode.label == "scheduled"
+
+
+def test_a_request_is_immediate() -> None:
+    """
+    A request should always be delivered at once.
+
+    Given: A request with and without a reply
+    When: Their modes are read
+    Then: Each is Immediate
+    """
+    # Act / Assert
+    assert Request(reply=_Order).mode == Immediate()
+    assert Request().mode == Immediate()
+
+
+def test_pubsub_makes_an_event_or_signal_of_its_mode() -> None:
+    """
+    Pubsub given a mode should make an event or signal of a PubSub of that mode.
+
+    Given: A payload type and a name
+    When: pubsub is called with Transactional, with and without the payload
+    Then: The event and the signal each hold a transactional PubSub
+    """
+    # Act
+    placed = pubsub(_OrderPlaced, mode=Transactional())
+    tick = pubsub(name="tick", mode=Transactional())
+
+    # Assert
+    assert placed == Event("_OrderPlaced", _OrderPlaced, PubSub(Transactional()))
+    assert tick == Signal("tick", PubSub(Transactional()))
