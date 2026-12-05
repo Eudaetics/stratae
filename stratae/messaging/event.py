@@ -1,11 +1,19 @@
 """
-Patterns: how the results of an event's attached functions combine.
+Events as values: what an operation is called, what it takes, and how its results combine.
+
+An {py:class}`Event` names an operation taking a payload. A {py:class}`Signal` names one taking
+nothing, which is not the same as taking `None`. Each holds a pattern. Make them with
+{py:func}`pubsub` and {py:func}`request`, which leave the payload out to make a signal. A name
+defaults to the payload type's name, so a signal must be named.
+
+An event is invariant in its payload, so it can't be widened to take another payload. It's
+covariant in its pattern, so an owner taking any pattern of some result takes it. Events and
+signals are values: two built from the same parts are equal and hash alike.
 
 A pattern says what emitting an event returns, and what each attached function may return.
 It also says whether one receiver answers, and whether the event can only be handled in this
 process. {py:class}`PubSub` runs every attached function and returns nothing. {py:class}`Request`
-runs its one responder and returns the reply. A request made without a reply is a command,
-whose reply is `None`.
+runs its one responder and returns the reply, which is `None` if none is given.
 
 Each pattern meets {py:class}`Pattern`. A pattern is a frozen value, so two built from the same
 parts are equal and hash alike. A new pattern is a frozen class of its own that meets
@@ -31,6 +39,36 @@ print(PubSub().emits is NoneType, PubSub().answers, PubSub() == PubSub())
 True True
 True True
 True False True
+```
+````
+
+````{example} Events and signals
+```{code-block} python
+from stratae.messaging.event import Event, PubSub, Request, Signal, pubsub, request
+
+class OrderPlaced:
+    pass
+
+class PlaceOrder:
+    pass
+
+class Order:
+    pass
+
+placed = pubsub(OrderPlaced)
+place = request(PlaceOrder, reply=Order)
+tick = pubsub(name="tick")
+
+print(placed.name, placed.pattern == PubSub(), isinstance(placed, Event))
+print(place.name, place.pattern == Request(reply=Order))
+print(tick.name, isinstance(tick, Signal))
+print(placed == pubsub(OrderPlaced))
+```
+```{output}
+OrderPlaced True True
+PlaceOrder True
+tick True
+True
 ```
 ````
 """
@@ -91,22 +129,17 @@ class PubSub:
 
 
 @dataclass(frozen=True, slots=True, init=False)
-class Request[Reply]:
+class Request[Reply = None]:
     """Exactly one attached function, the responder, runs, and emitting returns its reply."""
 
     reply: type[Reply]
-    """What the responder returns, which emitting returns: `NoneType` for a command."""
+    """What the responder returns, which emitting returns: `NoneType` if none is given."""
 
-    @overload
-    def __init__(self: "Request[None]") -> None: ...
-    @overload
-    def __init__(self, reply: type[Reply]) -> None: ...
     def __init__(self, reply: type[Reply] | None = None) -> None:
         """
-        Make a request, or a command if the reply is left out.
+        Make a request.
 
-        :param reply: What the responder returns. Leave it out for a command, which replies
-            `None`.
+        :param reply: What the responder returns: `None` if left out.
         """
         object.__setattr__(self, "reply", NoneType if reply is None else reply)
 
@@ -127,3 +160,120 @@ class Request[Reply]:
 
     def returned(self, result: Reply, /) -> None:
         """Take what the responder returns: the reply. Only a type checker reads it."""
+
+
+@dataclass(frozen=True, slots=True, init=False)
+class Event[Payload, Pat]:
+    """
+    An operation taking a payload: its name, its payload type, and its pattern.
+
+    Invariant in its payload, so it can't be widened to take another payload. Covariant in its
+    pattern, so an owner taking any {py:class}`Pattern` of some result takes it.
+    """
+
+    name: str
+    """The event's name, which transports identify it by."""
+    payload: type[Payload]
+    """The type of its payload."""
+    pattern: Pat
+    """How its attached functions' results combine."""
+
+    def __init__(self, name: str, payload: type[Payload], pattern: Pat) -> None:
+        """
+        Make an event.
+
+        :param name: Its name, which transports identify it by.
+        :param payload: The type of its payload.
+        :param pattern: How its attached functions' results combine.
+        """
+        object.__setattr__(self, "name", name)
+        object.__setattr__(self, "payload", payload)
+        object.__setattr__(self, "pattern", pattern)
+
+    def takes(self, payload: Payload, /) -> None:
+        """Take a payload of this event. Only a type checker reads it."""
+
+
+@dataclass(frozen=True, slots=True, init=False)
+class Signal[Pat]:
+    """
+    An operation taking nothing: its name and its pattern.
+
+    Covariant in its pattern, as an {py:class}`Event` is.
+    """
+
+    name: str
+    """The signal's name, which transports identify it by."""
+    pattern: Pat
+    """How its attached functions' results combine."""
+
+    def __init__(self, name: str, pattern: Pat) -> None:
+        """
+        Make a signal.
+
+        :param name: Its name, which transports identify it by.
+        :param pattern: How its attached functions' results combine.
+        """
+        object.__setattr__(self, "name", name)
+        object.__setattr__(self, "pattern", pattern)
+
+
+@overload
+def pubsub(*, name: str) -> Signal[PubSub]: ...
+@overload
+def pubsub[Payload](
+    payload: type[Payload], /, *, name: str | None = None
+) -> Event[Payload, PubSub]: ...
+def pubsub[Payload](
+    payload: type[Payload] | None = None, /, *, name: str | None = None
+) -> Event[Payload, PubSub] | Signal[PubSub]:
+    """
+    Make a pub/sub event, or a pub/sub signal if the payload is left out.
+
+    :param payload: The payload type. Leave it out for a signal.
+    :param name: The name: the payload type's name by default, and required for a signal.
+    :returns: The event, or the signal.
+    :raises TypeError: If a signal has no name.
+    """
+    return _made(payload, name, PubSub())
+
+
+@overload
+def request[Reply = None](
+    *, name: str, reply: type[Reply] | None = None
+) -> Signal[Request[Reply]]: ...
+@overload
+def request[Payload, Reply = None](
+    payload: type[Payload], /, *, name: str | None = None, reply: type[Reply] | None = None
+) -> Event[Payload, Request[Reply]]: ...
+def request[Payload, Reply = None](
+    payload: type[Payload] | None = None,
+    /,
+    *,
+    name: str | None = None,
+    reply: type[Reply] | None = None,
+) -> Event[Payload, Request[Reply]] | Signal[Request[Reply]]:
+    """
+    Make a request event, or a request signal if the payload is left out.
+
+    :param payload: The payload type. Leave it out for a signal.
+    :param name: The name: the payload type's name by default, and required for a signal.
+    :param reply: What the responder returns: `None` if left out.
+    :returns: The event, or the signal.
+    :raises TypeError: If a signal has no name.
+    """
+    return _made(payload, name, Request(reply))
+
+
+_NAME_REQUIRED = "a signal has no payload to be named after; give it a name="
+
+
+def _made[Payload, Pat](
+    payload: type[Payload] | None, name: str | None, pattern: Pat
+) -> Event[Payload, Pat] | Signal[Pat]:
+    """Make an event of the payload, or a signal if there's none, refusing an unnamed signal."""
+    if payload is not None:
+        return Event(name or payload.__name__, payload, pattern)
+    if name is None:
+        raise TypeError(_NAME_REQUIRED)
+    return Signal(name, pattern)
