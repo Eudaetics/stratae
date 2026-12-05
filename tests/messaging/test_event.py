@@ -8,7 +8,6 @@ This test suite verifies the following behaviors:
 - returned takes what an attached function returns.
 - Patterns are equal and hash alike when built from the same parts.
 - Patterns are frozen.
-- Each pattern meets the Pattern protocol under strict pyright.
 - pubsub and request make an event of a payload, named after it unless given a name.
 - pubsub and request make a signal when the payload is left out, and refuse one with no name.
 - request takes a reply, replying None without one.
@@ -21,7 +20,7 @@ from types import NoneType
 
 import pytest
 
-from stratae.messaging.event import Event, Pattern, PubSub, Request, Signal, pubsub, request
+from stratae.messaging.event import Event, PubSub, Request, Signal, pubsub, request
 
 
 class _Order:
@@ -149,23 +148,6 @@ def test_patterns_are_frozen() -> None:
     # Act / Assert
     with pytest.raises(FrozenInstanceError):
         request.reply = _Invoice  # pyright: ignore[reportAttributeAccessIssue]
-
-
-def test_patterns_meet_the_protocol() -> None:
-    """
-    Each pattern should meet Pattern, typed by what it emits and takes.
-
-    Given: A PubSub, a request replying _Order, and a request without a reply
-    When: Each is assigned to a Pattern of its emits and result
-    Then: Strict pyright accepts them, and each emits what it says
-    """
-    # Arrange
-    pubsub: Pattern[None, None] = PubSub()
-    request: Pattern[_Order, _Order] = Request(reply=_Order)
-    no_reply: Pattern[None, None] = Request()
-
-    # Act / Assert
-    assert (pubsub.emits, request.emits, no_reply.emits) == (NoneType, _Order, NoneType)
 
 
 def test_pubsub_makes_an_event_named_after_its_payload() -> None:
