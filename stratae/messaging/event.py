@@ -25,6 +25,9 @@ Each pattern meets {py:class}`Pattern`. A pattern is a frozen value, so two buil
 parts are equal and hash alike. A new pattern is a frozen class of its own that meets
 {py:class}`Pattern`.
 
+Events and signals of every pattern meet {py:class}`Named`, so code that holds any kind of event
+types it as one.
+
 ````{example} Patterns as values
 ```{code-block} python
 from types import NoneType
@@ -71,19 +74,21 @@ print(placed.name, placed.pattern == PubSub(), isinstance(placed, Event))
 print(place.name, place.pattern == Request(reply=Order))
 print(tick.name, isinstance(tick, Signal))
 print(placed == pubsub(OrderPlaced))
+print(repr(tick))
 ```
 ```{output}
 OrderPlaced True True
 PlaceOrder True
 tick True
 True
+Signal('tick', PubSub(mode=Immediate()))
 ```
 ````
 """
 
 from dataclasses import dataclass
 from types import NoneType
-from typing import Protocol, overload
+from typing import Any, Protocol, overload
 
 
 class DeliveryMode(Protocol):
@@ -220,8 +225,17 @@ class Request[Reply = None]:
         """Take what the responder returns: the reply. Only a type checker reads it."""
 
 
-@dataclass(frozen=True, slots=True, init=False)
-class Event[Payload, Pat]:
+class Named(Protocol):
+    """An event of any kind, with a name: what events and signals of every pattern meet."""
+
+    @property
+    def name(self) -> str:
+        """The event's name, which errors report."""
+        ...
+
+
+@dataclass(frozen=True, slots=True, init=False, repr=False)
+class Event[Payload, Pat: Pattern[Any, Any]]:
     """
     An operation taking a payload: its name, its payload type, and its pattern.
 
@@ -251,9 +265,13 @@ class Event[Payload, Pat]:
     def takes(self, payload: Payload, /) -> None:
         """Take a payload of this event. Only a type checker reads it."""
 
+    def __repr__(self) -> str:
+        """Show the event as the parts it was made from."""
+        return f"Event({self.name!r}, {self.payload.__name__}, {self.pattern!r})"
 
-@dataclass(frozen=True, slots=True, init=False)
-class Signal[Pat]:
+
+@dataclass(frozen=True, slots=True, init=False, repr=False)
+class Signal[Pat: Pattern[Any, Any]]:
     """
     An operation taking nothing: its name and its pattern.
 
@@ -274,6 +292,10 @@ class Signal[Pat]:
         """
         object.__setattr__(self, "name", name)
         object.__setattr__(self, "pattern", pattern)
+
+    def __repr__(self) -> str:
+        """Show the signal as the parts it was made from."""
+        return f"Signal({self.name!r}, {self.pattern!r})"
 
 
 @overload
@@ -333,7 +355,7 @@ def request[Payload, Reply = None](
 _NAME_REQUIRED = "a signal has no payload to be named after; give it a name="
 
 
-def _made[Payload, Pat](
+def _made[Payload, Pat: Pattern[Any, Any]](
     payload: type[Payload] | None, name: str | None, pattern: Pat
 ) -> Event[Payload, Pat] | Signal[Pat]:
     """Make an event of the payload, or a signal if there's none, refusing an unnamed signal."""
