@@ -14,12 +14,29 @@ This test suite verifies the following behaviors:
   it: a request is invariant in its reply.
 - An event and a signal never stand in for each other.
 - An event is invariant in its payload: it can't be widened, or given another payload.
+- pubsub's events are typed by their delivery mode, a user's own included, and a value that
+  isn't a mode is refused, as is a mode on a request.
+- An owner taking any delivery mode takes each, and one taking Transactional refuses Immediate.
 """
 
+from dataclasses import dataclass
 from types import NoneType
 from typing import assert_type
 
-from stratae.messaging.event import Event, Pattern, PubSub, Request, Signal, pubsub, request
+import pytest
+
+from stratae.messaging.event import (
+    DeliveryMode,
+    Event,
+    Immediate,
+    Pattern,
+    PubSub,
+    Request,
+    Signal,
+    Transactional,
+    pubsub,
+    request,
+)
 
 
 class _Order:
@@ -36,6 +53,30 @@ class _Invoice:
 
 class _PlaceOrder:
     """A request's payload."""
+
+
+@dataclass(frozen=True, slots=True)
+class _Scheduled:
+    """A user's own delivery mode."""
+
+    @property
+    def label(self) -> str:
+        """How the mode reads."""
+        return "scheduled"
+
+
+def _takes_any_mode[Payload](
+    event: Event[Payload, PubSub[DeliveryMode]], /
+) -> Event[Payload, PubSub[DeliveryMode]]:
+    """Take a pub/sub event of any delivery mode."""
+    return event
+
+
+def _takes_transactional[Payload](
+    event: Event[Payload, PubSub[Transactional]], /
+) -> Event[Payload, PubSub[Transactional]]:
+    """Take a transactional pub/sub event, as a due time would."""
+    return event
 
 
 def _takes_pubsub[Payload](event: Event[Payload, PubSub], /) -> Event[Payload, PubSub]:
@@ -160,3 +201,53 @@ def test_an_event_is_invariant_in_its_payload() -> None:
     assert wider is placed
     assert _emit(placed, order) is order
     assert _emit(placed, "not an order") == "not an order"  # pyright: ignore[reportArgumentType]
+
+
+def test_modes_type_their_events() -> None:
+    """
+    Pubsub should type its event by the delivery mode it's given, a user's own included.
+
+    Given: pubsub with no mode, Transactional, and a user's own mode
+    When: Each is called, with and without a payload
+    Then: Each event and signal is typed by its mode
+    """
+    # Act / Assert
+    assert_type(pubsub(_Order), Event[_Order, PubSub[Immediate]])
+    assert_type(pubsub(_Order, mode=Transactional()), Event[_Order, PubSub[Transactional]])
+    assert_type(pubsub(name="tick", mode=Transactional()), Signal[PubSub[Transactional]])
+    assert_type(pubsub(_Order, mode=_Scheduled()), Event[_Order, PubSub[_Scheduled]])
+    assert_type(PubSub(), PubSub[Immediate])
+    assert_type(Request().mode, Immediate)
+
+
+def test_owners_take_events_by_mode() -> None:
+    """
+    An owner should take the modes its parameter names, and refuse the rest.
+
+    Given: An owner taking any mode, and one taking Transactional only
+    When: Each is given an immediate and a transactional event
+    Then: The first takes both, and the second refuses the immediate one
+    """
+    # Arrange
+    placed = pubsub(_Order)
+    stored = pubsub(_Order, mode=Transactional())
+
+    # Act / Assert
+    assert _takes_any_mode(placed) is placed
+    assert _takes_any_mode(stored) is stored
+    assert _takes_transactional(stored) is stored
+    assert _takes_transactional(placed) is placed  # pyright: ignore[reportArgumentType]
+
+
+def test_only_modes_are_modes() -> None:
+    """
+    A value that isn't a delivery mode should be refused, and so should a mode on a request.
+
+    Given: pubsub and request
+    When: pubsub is given a string as its mode, and request is given a mode
+    Then: Both are type errors, and request also refuses the mode when called
+    """
+    # Act / Assert
+    assert pubsub(_Order, mode="later").pattern.mode == "later"  # pyright: ignore[reportArgumentType]
+    with pytest.raises(TypeError, match="mode"):
+        request(_PlaceOrder, mode=Transactional())  # pyright: ignore[reportCallIssue]

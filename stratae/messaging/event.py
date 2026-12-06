@@ -15,6 +15,12 @@ It also says whether one receiver answers, and whether the event can only be han
 process. {py:class}`PubSub` runs every attached function and returns nothing. {py:class}`Request`
 runs its one responder and returns the reply, which is `None` if none is given.
 
+A pattern also says how its events are delivered, by its {py:class}`DeliveryMode`.
+{py:class}`Immediate` events are delivered at once. {py:class}`Transactional` ones are delivered
+only after the emitter's transaction commits, so nothing reacts to work that rolled back. A
+request is always immediate. A pub/sub event is immediate unless made with another mode, which
+may be a user's own.
+
 Each pattern meets {py:class}`Pattern`. A pattern is a frozen value, so two built from the same
 parts are equal and hash alike. A new pattern is a frozen class of its own that meets
 {py:class}`Pattern`.
@@ -23,7 +29,7 @@ parts are equal and hash alike. A new pattern is a frozen class of its own that 
 ```{code-block} python
 from types import NoneType
 
-from stratae.messaging.event import PubSub, Request
+from stratae.messaging.event import PubSub, Request, Transactional
 
 class Order:
     pass
@@ -34,11 +40,13 @@ archive = Request()
 print(price.emits is Order, price.answers)
 print(archive.emits is NoneType, archive == Request(reply=NoneType))
 print(PubSub().emits is NoneType, PubSub().answers, PubSub() == PubSub())
+print(PubSub().mode.label, PubSub(Transactional()).mode.label, price.mode.label)
 ```
 ```{output}
 True True
 True True
 True False True
+immediate transactional immediate
 ```
 ````
 
@@ -78,6 +86,35 @@ from types import NoneType
 from typing import Protocol, overload
 
 
+class DeliveryMode(Protocol):
+    """How an event's messages are delivered: what a delivery mode value meets."""
+
+    @property
+    def label(self) -> str:
+        """How the mode reads, such as in a printed route."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class Immediate:
+    """Delivered at once, when emitted."""
+
+    @property
+    def label(self) -> str:
+        """How the mode reads: `immediate`."""
+        return "immediate"
+
+
+@dataclass(frozen=True, slots=True)
+class Transactional:
+    """Delivered only after the emitter's transaction commits, and never if it rolls back."""
+
+    @property
+    def label(self) -> str:
+        """How the mode reads: `transactional`."""
+        return "transactional"
+
+
 class Pattern[Emits, Result](Protocol):
     """
     How the results of an event's attached functions combine: what a pattern value meets.
@@ -100,14 +137,30 @@ class Pattern[Emits, Result](Protocol):
         """Whether only functions in this process can handle it, so it can't be routed."""
         ...
 
+    @property
+    def mode(self) -> DeliveryMode:
+        """How its events are delivered."""
+        ...
+
     def returned(self, result: Result, /) -> None:
         """Take what an attached function returns. Only a type checker reads it."""
         ...
 
 
-@dataclass(frozen=True, slots=True)
-class PubSub:
+@dataclass(frozen=True, slots=True, init=False)
+class PubSub[Mode: DeliveryMode = Immediate]:
     """Every attached function runs, returning nothing, and emitting returns nothing."""
+
+    mode: Mode
+    """How its events are delivered: {py:class}`Immediate` if none is given."""
+
+    def __init__(self, mode: Mode = Immediate()) -> None:
+        """
+        Make a pub/sub pattern.
+
+        :param mode: How its events are delivered: {py:class}`Immediate` if left out.
+        """
+        object.__setattr__(self, "mode", mode)
 
     @property
     def emits(self) -> type[None]:
@@ -157,6 +210,11 @@ class Request[Reply = None]:
     def local_only(self) -> bool:
         """Whether it can only be handled in this process: no."""
         return False
+
+    @property
+    def mode(self) -> Immediate:
+        """How its events are delivered: at once, as its caller waits for the reply."""
+        return Immediate()
 
     def returned(self, result: Reply, /) -> None:
         """Take what the responder returns: the reply. Only a type checker reads it."""
@@ -219,23 +277,30 @@ class Signal[Pat]:
 
 
 @overload
-def pubsub(*, name: str) -> Signal[PubSub]: ...
+def pubsub[Mode: DeliveryMode = Immediate](
+    *, name: str, mode: Mode = Immediate()
+) -> Signal[PubSub[Mode]]: ...
 @overload
-def pubsub[Payload](
-    payload: type[Payload], /, *, name: str | None = None
-) -> Event[Payload, PubSub]: ...
-def pubsub[Payload](
-    payload: type[Payload] | None = None, /, *, name: str | None = None
-) -> Event[Payload, PubSub] | Signal[PubSub]:
+def pubsub[Payload, Mode: DeliveryMode = Immediate](
+    payload: type[Payload], /, *, name: str | None = None, mode: Mode = Immediate()
+) -> Event[Payload, PubSub[Mode]]: ...
+def pubsub[Payload, Mode: DeliveryMode = Immediate](
+    payload: type[Payload] | None = None,
+    /,
+    *,
+    name: str | None = None,
+    mode: Mode = Immediate(),
+) -> Event[Payload, PubSub[Mode]] | Signal[PubSub[Mode]]:
     """
     Make a pub/sub event, or a pub/sub signal if the payload is left out.
 
     :param payload: The payload type. Leave it out for a signal.
     :param name: The name: the payload type's name by default, and required for a signal.
+    :param mode: How its events are delivered: {py:class}`Immediate` if left out.
     :returns: The event, or the signal.
     :raises TypeError: If a signal has no name.
     """
-    return _made(payload, name, PubSub())
+    return _made(payload, name, PubSub(mode))
 
 
 @overload
