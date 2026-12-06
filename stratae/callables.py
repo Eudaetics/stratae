@@ -6,6 +6,10 @@ it wherever it treats sync and async callables differently: checks, dependencies
 functions, event handlers, hooks and bindings. Libraries built on Stratae can use it to make
 the same choices the same way.
 
+{py:func}`awaitable` makes either kind a callable that's awaited. It returns an async callable
+as it is. It wraps a sync one in an `async def` that returns its result, keeping its name,
+docstring and signature.
+
 {py:func}`call_result` tells what calling something gives: a value, a coroutine, a generator or an
 async generator, as a {py:class}`Gives`. It looks through the same shapes as
 `is_async_callable`. It also marks a callable whose decorator hides a function that gives
@@ -58,7 +62,7 @@ The last is false because calling `Client` builds an instance; it doesn't give a
 
 from collections.abc import Awaitable, Callable, Iterable
 from enum import Enum
-from functools import partial
+from functools import partial, wraps
 from inspect import isasyncgenfunction, iscoroutinefunction, isgeneratorfunction, unwrap
 from typing import NamedTuple, Protocol, TypeIs
 
@@ -112,6 +116,26 @@ def is_async_callable[**P, Result](
     :returns: Whether calling `fn` gives a coroutine.
     """
     return call_result(fn).gives is Gives.COROUTINE
+
+
+def awaitable[**P, Result](fn: SyncFn[P, Result] | AsyncFn[P, Result], /) -> AsyncFn[P, Result]:
+    """
+    Return `fn` as a callable that's awaited.
+
+    An async callable, as {py:func}`is_async_callable` reads it, is returned as it is. Wrapping one
+    whose decorator hides a coroutine function would return its coroutine unawaited.
+
+    :param fn: A sync or async callable.
+    :returns: `fn` itself if it's async, else an `async def` wrapping it.
+    """
+    if is_async_callable(fn):
+        return fn
+
+    @wraps(fn)
+    async def call(*args: P.args, **kwargs: P.kwargs) -> Result:  # noqa: RUF029
+        return fn(*args, **kwargs)
+
+    return call
 
 
 class Gives(Enum):
