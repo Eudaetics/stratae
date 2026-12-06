@@ -11,7 +11,7 @@ it's in place, and it's read-only, so a read takes no lock and can iterate what 
 others write.
 
 A registry holds any {py:class}`Named <stratae.messaging.event.Named>` event, so events and
-signals of every pattern share one. Its owner chooses the key and call types when it builds it.
+signals of every pattern share one. Its key and call types are chosen when it's built.
 
 ````{example} Registering and unregistering
 ```{code-block} python

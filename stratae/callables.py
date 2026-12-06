@@ -27,8 +27,8 @@ that isn't callable with {py:exc}`NotCallableError`. Both are `TypeError`s.
 its call gives: its result, or an awaitable of it. A parameter typed as their union is
 narrowed by `is_async_callable` both ways: to `AsyncFn` when it's true, and to `SyncFn` when
 it's false. That's Stratae's rule, not a fact about the type. A plain function whose decorator
-hides a coroutine function is read as async, since it may give that coroutine. A sync owner
-refuses it. An async owner awaits what it returns. Read as sync, its coroutine would be dropped
+hides a coroutine function is read as async, since it may give that coroutine. A sync caller
+refuses it. An async caller awaits what it returns. Read as sync, its coroutine would be dropped
 unawaited. Any other callable that isn't a coroutine function is run as sync, even one that
 returns an awaitable.
 
