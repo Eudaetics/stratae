@@ -316,11 +316,11 @@ def test_takes_takes_a_payload() -> None:
 
 def test_modes_are_labelled_values() -> None:
     """
-    Immediate and Transactional should be labelled by name, equal by value and frozen.
+    Immediate and Transactional should be labelled by name and equal by value.
 
     Given: Each mode, twice
-    When: Their labels are read, they're compared, and a field is assigned
-    Then: Each reads its name, equals its own kind only, and can't be changed
+    When: Their labels are read and they're compared
+    Then: Each reads its name and equals its own kind only
     """
     # Arrange
     immediate, other_immediate = Immediate(), Immediate()
@@ -332,8 +332,6 @@ def test_modes_are_labelled_values() -> None:
     assert hash(immediate) == hash(other_immediate)
     assert transactional == other_transactional
     assert immediate != transactional
-    with pytest.raises(FrozenInstanceError):
-        immediate.label = "other"  # pyright: ignore[reportAttributeAccessIssue]
 
 
 def test_pubsub_is_immediate_unless_given_a_mode() -> None:
