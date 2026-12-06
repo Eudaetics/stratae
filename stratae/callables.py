@@ -209,12 +209,16 @@ class NotATupleError(TypeError):
 
     def __init__(self, value: object) -> None:
         """
-        Keep what was given, and name it.
+        Keep what was given, as the error's only argument.
 
         :param value: What was given in place of the tuple.
         """
-        super().__init__(f"expected a tuple of callables, not {value!r}")
+        super().__init__(value)
         self.value = value
+
+    def __str__(self) -> str:
+        """Name what was given."""
+        return f"expected a tuple of callables, not {self.value!r}"
 
 
 class NotCallableError(TypeError):
@@ -225,12 +229,16 @@ class NotCallableError(TypeError):
 
     def __init__(self, item: object) -> None:
         """
-        Keep the item, and name it.
+        Keep the item, as the error's only argument.
 
         :param item: The item that isn't callable.
         """
-        super().__init__(f"{item!r} isn't callable")
+        super().__init__(item)
         self.item = item
+
+    def __str__(self) -> str:
+        """Name the item."""
+        return f"{self.item!r} isn't callable"
 
 
 def checked_callables[T](items: Iterable[T], /) -> tuple[T, ...]:

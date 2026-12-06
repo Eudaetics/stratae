@@ -53,14 +53,18 @@ class MiddlewareKindError(TypeError):
 
     def __init__(self, middleware: object, wanted: str) -> None:
         """
-        Keep the middleware and the kind it had to be, and name both.
+        Keep the middleware and the kind it had to be, as the error's arguments.
 
         :param middleware: The middleware refused.
         :param wanted: The kind it had to be, such as "an async def".
         """
-        super().__init__(f"middleware must be {wanted}, not {middleware!r}")
+        super().__init__(middleware, wanted)
         self.middleware = middleware
         self.wanted = wanted
+
+    def __str__(self) -> str:
+        """Name the middleware and the kind it had to be."""
+        return f"middleware must be {self.wanted}, not {self.middleware!r}"
 
 
 def refuse_kind(middleware: tuple[Callable[..., object], ...], kind: Kind, /) -> None:

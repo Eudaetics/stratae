@@ -18,9 +18,12 @@ chain:
 refuse_kind:
 - A kind that doesn't await refuses an async def middleware, and one that awaits anything but
   one. The error keeps the middleware and the kind it had to be, and its message names both.
+- MiddlewareKindError survives pickle and copy with its middleware, kind and message.
 """
 
 import asyncio
+import copy
+import pickle
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -188,6 +191,11 @@ async def test_timeout_middleware_turns_a_slow_call_into_timeout_error():
     assert await chained(0, None) == "done"
 
 
+def _pickled[E: BaseException](error: E) -> E:
+    """Pickle the error and load it back."""
+    return pickle.loads(pickle.dumps(error))  # noqa: S301
+
+
 def _sync(call: Any, next: Callable[[Any], Any]) -> Any:
     return next(call)
 
@@ -219,3 +227,31 @@ def test_refuse_kind(kind: Kind, middleware: Any, wanted: str):
     assert caught.value.middleware is middleware
     assert caught.value.wanted == wanted
     assert str(caught.value) == f"middleware must be {wanted}, not {middleware!r}"
+
+
+@pytest.mark.parametrize(
+    "rebuild",
+    [_pickled, copy.copy],
+    ids=["pickle", "copy"],
+)
+def test_middleware_kind_error_survives_pickle_and_copy(
+    rebuild: Callable[[MiddlewareKindError], MiddlewareKindError],
+):
+    """
+    MiddlewareKindError should come back with the same middleware, kind and message.
+
+    Given: A MiddlewareKindError refusing a module-level function
+    When: It's pickled and unpickled, or copied
+    Then: It comes back with the same middleware, kind and message
+    """
+    # Arrange
+    error = MiddlewareKindError(_sync, "an async def")
+
+    # Act
+    again = rebuild(error)
+
+    # Assert
+    assert isinstance(again, MiddlewareKindError)
+    assert again.middleware is _sync
+    assert again.wanted == "an async def"
+    assert str(again) == str(error)
