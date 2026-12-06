@@ -22,8 +22,11 @@ This test suite verifies the following behaviors:
 - An owner taking any delivery mode takes each, and one taking Transactional refuses Immediate.
 - Events and signals are Named, so a registry holds both, and a registry gives a read-only map
   typed by its key and call, and lists its events as Named.
+- Each built-in dispatcher meets its protocol, a fan-out returns its keys with their errors,
+  and a respond returns its call's reply.
 """
 
+import asyncio
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import NoneType
@@ -31,6 +34,16 @@ from typing import assert_type
 
 import pytest
 
+from stratae.messaging.dispatch import (
+    ASYNC_DISPATCHERS,
+    SYNC_DISPATCHERS,
+    AsyncDispatcher,
+    Dispatcher,
+    fan_out,
+    fan_out_async,
+    respond,
+    respond_async,
+)
 from stratae.messaging.event import (
     DeliveryMode,
     Event,
@@ -334,3 +347,36 @@ def test_events_and_signals_are_named() -> None:
     unregistered = registry.calls(pubsub(name="other"))
     with pytest.raises(TypeError):
         unregistered["count"] = 5  # pyright: ignore[reportIndexIssue]
+
+
+async def test_dispatchers_are_typed() -> None:
+    """
+    Each built-in dispatcher should meet its protocol and keep its keys and reply types.
+
+    Given: The built-in dispatchers and the default mappings
+    When: Each is assigned to its protocol, and each is called
+    Then: Pyright accepts each, a fan-out gives its keys with errors, and a respond its reply
+    """
+    # Arrange
+    placed = pubsub(_Order)
+    priced = request(_PlaceOrder, reply=_Order)
+    order = _Order()
+
+    async def answer() -> _Order:
+        await asyncio.sleep(0)
+        return order
+
+    async def nothing() -> None:
+        await asyncio.sleep(0)
+
+    sync: tuple[Dispatcher, ...] = (fan_out, respond)
+    awaited: tuple[AsyncDispatcher, ...] = (fan_out_async, respond_async)
+
+    # Act / Assert
+    assert_type(SYNC_DISPATCHERS, Mapping[type, Dispatcher])
+    assert_type(ASYNC_DISPATCHERS, Mapping[type, AsyncDispatcher])
+    assert_type(fan_out(placed, {"log": lambda: None}), list[tuple[str, Exception]])
+    assert_type(await fan_out_async(placed, {1: nothing}), list[tuple[int, Exception]])
+    assert_type(respond(priced, {"price": lambda: order}), _Order)
+    assert_type(await respond_async(priced, {"price": answer}), _Order)
+    assert (len(sync), len(awaited)) == (2, 2)
