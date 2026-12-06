@@ -12,11 +12,13 @@ This test suite verifies the following behaviors:
 - pubsub and request make a signal when the payload is left out, and refuse one with no name.
 - request takes a reply, replying None without one.
 - Events and signals are equal and hash alike when built from the same parts, and frozen.
+- Events and signals print as the parts they were made from.
 - takes takes a payload of the event.
 - Immediate and Transactional are delivery modes, labelled by name, and frozen values.
 - PubSub is immediate unless given a mode, which may be a user's own, and a request is always
   immediate.
 - pubsub makes an event or signal of the mode it's given.
+- The package exports the event and pattern names.
 """
 
 from dataclasses import FrozenInstanceError, dataclass
@@ -24,6 +26,8 @@ from types import NoneType
 
 import pytest
 
+import stratae.messaging
+from stratae.messaging import event
 from stratae.messaging.event import (
     Event,
     Immediate,
@@ -85,7 +89,7 @@ def test_request_without_a_reply_emits_none() -> None:
     assert Request(None) == Request()
 
 
-def test_pubsub_emits_none() -> None:
+def test_pubsub_emits_nothing() -> None:
     """
     Pub/sub should emit None.
 
@@ -136,13 +140,14 @@ def test_returned_takes_a_result() -> None:
     assert Request(reply=_Order).returned(_Order()) is None
 
 
-def test_patterns_are_equal_and_hash_by_value() -> None:
+def test_patterns_are_values() -> None:
     """
-    Patterns built from the same parts should be equal and hash alike.
+    Patterns built from the same parts should be equal and hash alike, and be frozen.
 
     Given: Two of each pattern, and a request of another reply
-    When: They're compared, hashed and put in a set
-    Then: Same parts are equal and hash alike, and another reply isn't equal
+    When: They're compared, hashed and put in a set, and a reply is assigned
+    Then: Same parts are equal and hash alike, another reply isn't equal, and the assignment
+        raises FrozenInstanceError
     """
     # Arrange
     pubsub, other_pubsub = PubSub(), PubSub()
@@ -155,25 +160,11 @@ def test_patterns_are_equal_and_hash_by_value() -> None:
     assert hash(request) == hash(other_request)
     assert request != Request(reply=_Invoice)
     assert len({pubsub, other_pubsub, request, other_request}) == 2
-
-
-def test_patterns_are_frozen() -> None:
-    """
-    A pattern's fields should not change once made.
-
-    Given: A request replying _Order
-    When: Its reply is assigned
-    Then: FrozenInstanceError is raised
-    """
-    # Arrange
-    request = Request(reply=_Order)
-
-    # Act / Assert
     with pytest.raises(FrozenInstanceError):
         request.reply = _Invoice  # pyright: ignore[reportAttributeAccessIssue]
 
 
-def test_pubsub_makes_an_event_named_after_its_payload() -> None:
+def test_name_defaults_to_payload_type() -> None:
     """
     Pubsub given a payload should make a pub/sub event named after the payload's type.
 
@@ -228,7 +219,7 @@ def test_leaving_out_the_payload_makes_a_signal() -> None:
     assert ping == Signal("ping", Request(reply=_Order))
 
 
-def test_a_signal_without_a_name_is_refused() -> None:
+def test_signal_needs_a_name() -> None:
     """
     A signal made with no name should be refused, as it has no payload to be named after.
 
@@ -246,7 +237,7 @@ def test_a_signal_without_a_name_is_refused() -> None:
         request()  # pyright: ignore[reportCallIssue]
 
 
-def test_events_are_equal_and_hash_by_their_parts() -> None:
+def test_events_compare_by_name_payload_and_pattern() -> None:
     """
     Events built from the same name, payload and pattern should be equal and hash alike.
 
@@ -265,7 +256,7 @@ def test_events_are_equal_and_hash_by_their_parts() -> None:
     assert placed != request(_OrderPlaced)
 
 
-def test_signals_are_equal_and_hash_by_their_parts() -> None:
+def test_signals_compare_by_name_and_pattern() -> None:
     """
     Signals built from the same name and pattern should be equal and hash alike.
 
@@ -300,6 +291,24 @@ def test_events_and_signals_are_frozen() -> None:
         placed.name = "other"  # pyright: ignore[reportAttributeAccessIssue]
     with pytest.raises(FrozenInstanceError):
         tick.name = "other"  # pyright: ignore[reportAttributeAccessIssue]
+
+
+def test_events_and_signals_print_as_made() -> None:
+    """
+    An event and a signal should print as the parts they were made from.
+
+    Given: A transactional event of _OrderPlaced, and a signal
+    When: Each is printed with repr
+    Then: The event shows its name, payload type's name and pattern, and the signal its name
+        and pattern
+    """
+    # Arrange
+    placed = pubsub(_OrderPlaced, name="orders.placed", mode=Transactional())
+    tick = pubsub(name="tick")
+
+    # Act / Assert
+    assert repr(placed) == "Event('orders.placed', _OrderPlaced, PubSub(mode=Transactional()))"
+    assert repr(tick) == "Signal('tick', PubSub(mode=Immediate()))"
 
 
 def test_takes_takes_a_payload() -> None:
@@ -393,3 +402,30 @@ def test_pubsub_makes_an_event_or_signal_of_its_mode() -> None:
     # Assert
     assert placed == Event("_OrderPlaced", _OrderPlaced, PubSub(Transactional()))
     assert tick == Signal("tick", PubSub(Transactional()))
+
+
+def test_the_package_exports_events_and_patterns() -> None:
+    """
+    The package should export the names every user of events needs.
+
+    Given: The stratae.messaging package
+    When: Its event and pattern names are read
+    Then: Each is the one stratae.messaging.event defines
+    """
+    # Arrange
+    names = (
+        "DeliveryMode",
+        "Event",
+        "Immediate",
+        "PubSub",
+        "Request",
+        "Signal",
+        "Transactional",
+        "pubsub",
+        "request",
+    )
+
+    # Act / Assert
+    assert sorted(stratae.messaging.__all__) == sorted(names)
+    for name in names:
+        assert getattr(stratae.messaging, name) is getattr(event, name)

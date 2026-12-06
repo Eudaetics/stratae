@@ -5,11 +5,14 @@ Each `assert_type` checks an exact type. Each `# pyright: ignore[rule]` marks an
 error. Pyright runs over this file in strict mode with `reportUnnecessaryTypeIgnoreComment`, so
 a marked line that stops being an error fails the check. Every line also runs under pytest.
 
+Overloads: `pubsub` has 2 and `request` has 2.
+
 This test suite verifies the following behaviors:
 
 - pubsub and request give an Event typed by its payload and pattern, or a Signal when the
   payload is left out, and a request's pattern is typed by its reply.
 - Each pattern meets Pattern of what it emits and takes, and no other.
+- An event or signal is made only with a pattern.
 - A request isn't taken where pub/sub is, nor a request of another reply, even a subtype of
   it: a request is invariant in its reply.
 - An event and a signal never stand in for each other.
@@ -18,7 +21,7 @@ This test suite verifies the following behaviors:
   isn't a mode is refused, as is a mode on a request.
 - An owner taking any delivery mode takes each, and one taking Transactional refuses Immediate.
 - Events and signals are Named, so a registry holds both, and a registry gives a read-only map
-  typed by its key and call.
+  typed by its key and call, and lists its events as Named.
 """
 
 from collections.abc import Mapping
@@ -32,6 +35,7 @@ from stratae.messaging.event import (
     DeliveryMode,
     Event,
     Immediate,
+    Named,
     Pattern,
     PubSub,
     Request,
@@ -40,7 +44,7 @@ from stratae.messaging.event import (
     pubsub,
     request,
 )
-from stratae.messaging.registry import Named, Registry
+from stratae.messaging.registry import Registry
 
 
 class _Order:
@@ -148,23 +152,52 @@ def test_patterns_meet_only_their_protocol() -> None:
     assert wrong.emits is NoneType
 
 
-def test_a_request_is_not_pubsub_nor_another_reply() -> None:
+def test_an_event_needs_a_pattern() -> None:
     """
-    A request should be refused where pub/sub is taken, and where another reply is.
+    An event or signal made with a value that isn't a pattern should be a type error.
 
-    Given: Functions taking a pub/sub event, and a request replying _Order
-    When: Requests of each reply are passed to them
-    Then: A request isn't pub/sub, nor of another reply, even a subtype of it
+    Given: A string where a pattern goes
+    When: An Event and a Signal are made with it
+    Then: Pyright refuses both, and each made with a pattern is taken
+    """
+    # Act / Assert
+    assert Event("placed", _Order, PubSub()).pattern == PubSub()
+    assert Signal("tick", Request()).pattern == Request()
+    assert isinstance(Event("placed", _Order, "pubsub"), Event)  # pyright: ignore[reportArgumentType]
+    assert isinstance(Signal("tick", "pubsub"), Signal)  # pyright: ignore[reportArgumentType]
+
+
+def test_request_where_pubsub_is_taken_is_refused() -> None:
+    """
+    A request should be refused where pub/sub is taken.
+
+    Given: A function taking a pub/sub event
+    When: A pub/sub event and a request are passed to it
+    Then: The pub/sub event is taken, and the request refused
     """
     # Arrange
     placed = pubsub(_Order)
+    priced = request(_PlaceOrder, reply=_Order)
+
+    # Act / Assert
+    assert _takes_pubsub(placed) is placed
+    assert _takes_pubsub(priced) is priced  # pyright: ignore[reportArgumentType]
+
+
+def test_request_of_another_reply_is_refused() -> None:
+    """
+    A request should be refused where a request of another reply is taken.
+
+    Given: A function taking a request replying _Order
+    When: Requests replying _Order, _Invoice and _SpecialOrder are passed to it
+    Then: Only _Order is taken, even a subtype of it is refused
+    """
+    # Arrange
     priced = request(_PlaceOrder, reply=_Order)
     invoiced = request(_PlaceOrder, reply=_Invoice)
     special = request(_PlaceOrder, reply=_SpecialOrder)
 
     # Act / Assert
-    assert _takes_pubsub(placed) is placed
-    assert _takes_pubsub(priced) is priced  # pyright: ignore[reportArgumentType]
     assert _takes_order_request(priced) is priced
     assert _takes_order_request(invoiced) is invoiced  # pyright: ignore[reportArgumentType]
     assert _takes_order_request(special) is special  # pyright: ignore[reportArgumentType]
@@ -207,11 +240,11 @@ def test_an_event_is_invariant_in_its_payload() -> None:
     assert _emit(placed, "not an order") == "not an order"  # pyright: ignore[reportArgumentType]
 
 
-def test_modes_type_their_events() -> None:
+def test_transactional_pubsub_types_its_event() -> None:
     """
-    Pubsub should type its event by the delivery mode it's given, a user's own included.
+    Pubsub should type its event by the delivery mode it's given.
 
-    Given: pubsub with no mode, Transactional, and a user's own mode
+    Given: pubsub with no mode, and with Transactional
     When: Each is called, with and without a payload
     Then: Each event and signal is typed by its mode
     """
@@ -219,12 +252,28 @@ def test_modes_type_their_events() -> None:
     assert_type(pubsub(_Order), Event[_Order, PubSub[Immediate]])
     assert_type(pubsub(_Order, mode=Transactional()), Event[_Order, PubSub[Transactional]])
     assert_type(pubsub(name="tick", mode=Transactional()), Signal[PubSub[Transactional]])
-    assert_type(pubsub(_Order, mode=_Scheduled()), Event[_Order, PubSub[_Scheduled]])
     assert_type(PubSub(), PubSub[Immediate])
     assert_type(Request().mode, Immediate)
 
 
-def test_owners_take_events_by_mode() -> None:
+def test_a_users_own_mode_is_a_mode() -> None:
+    """
+    A user's own delivery mode should type its event as the built-in modes do.
+
+    Given: A user's own mode
+    When: pubsub is called with it, with and without a payload
+    Then: The event and signal are typed by it, and an owner taking any mode takes it
+    """
+    # Arrange
+    scheduled = pubsub(_Order, mode=_Scheduled())
+
+    # Act / Assert
+    assert_type(scheduled, Event[_Order, PubSub[_Scheduled]])
+    assert_type(pubsub(name="tick", mode=_Scheduled()), Signal[PubSub[_Scheduled]])
+    assert _takes_any_mode(scheduled) is scheduled
+
+
+def test_owner_of_transactional_refuses_immediate() -> None:
     """
     An owner should take the modes its parameter names, and refuse the rest.
 
@@ -263,8 +312,8 @@ def test_events_and_signals_are_named() -> None:
 
     Given: A pub/sub event, a request signal, and a registry of str keys and int calls
     When: Each is assigned to Named, and the registry is given each kind and read
-    Then: Both are taken, its handlers are a typed read-only map, and a wrong key or call is
-        refused
+    Then: Both are taken, its calls are a typed read-only map, its events are Named, and a
+        wrong key or call is refused
     """
     # Arrange
     placed: Named = pubsub(_Order)
@@ -278,9 +327,10 @@ def test_events_and_signals_are_named() -> None:
     registry.register(placed, "total", "four")  # pyright: ignore[reportArgumentType]
 
     # Assert
-    assert_type(registry.handlers(placed), Mapping[str, int])
-    assert registry.handlers(placed) == {"count": 1, 3: 3, "total": "four"}
-    assert registry.handlers(ping) == {"count": 2}
-    unregistered = registry.handlers(pubsub(name="other"))
-    unregistered["count"] = 5  # pyright: ignore[reportIndexIssue]
-    assert unregistered == {"count": 5}
+    assert_type(registry.calls(placed), Mapping[str, int])
+    assert_type(registry.events(), tuple[Named, ...])
+    assert registry.calls(placed) == {"count": 1, 3: 3, "total": "four"}
+    assert registry.calls(ping) == {"count": 2}
+    unregistered = registry.calls(pubsub(name="other"))
+    with pytest.raises(TypeError):
+        unregistered["count"] = 5  # pyright: ignore[reportIndexIssue]

@@ -5,5 +5,5 @@ class MessagingError(Exception):
     """The base of every error stratae.messaging raises."""
 
 
-class DuplicateError(MessagingError):
+class DuplicateError(MessagingError, ValueError):
     """A key registered for an event it's already registered for."""
