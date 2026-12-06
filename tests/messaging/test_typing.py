@@ -19,7 +19,8 @@ This test suite verifies the following behaviors:
 - An event is invariant in its payload: it can't be widened, or given another payload.
 - pubsub's events are typed by their delivery mode, a user's own included, and a value that
   isn't a mode is refused, as is a mode on a request.
-- An owner taking any delivery mode takes each, and one taking Transactional refuses Immediate.
+- A parameter taking any delivery mode takes each, and one taking Transactional refuses
+  Immediate.
 - Events and signals are Named, so a registry holds both, and a registry gives a read-only map
   typed by its key and call, and lists its events as Named.
 - Each built-in dispatcher meets its protocol, a fan-out returns its keys with their errors,
@@ -106,7 +107,7 @@ def _takes_transactional[Payload](
 
 
 def _takes_pubsub[Payload](event: Event[Payload, PubSub], /) -> Event[Payload, PubSub]:
-    """Take a pub/sub event, as an owner carrying pub/sub only would."""
+    """Take a pub/sub event, as code carrying pub/sub only would."""
     return event
 
 
@@ -280,7 +281,7 @@ def test_a_users_own_mode_is_a_mode() -> None:
 
     Given: A user's own mode
     When: pubsub is called with it, with and without a payload
-    Then: The event and signal are typed by it, and an owner taking any mode takes it
+    Then: The event and signal are typed by it, and a parameter taking any mode takes it
     """
     # Arrange
     scheduled = pubsub(_Order, mode=_Scheduled())
@@ -291,11 +292,11 @@ def test_a_users_own_mode_is_a_mode() -> None:
     assert _takes_any_mode(scheduled) is scheduled
 
 
-def test_owner_of_transactional_refuses_immediate() -> None:
+def test_taking_transactional_refuses_immediate() -> None:
     """
-    An owner should take the modes its parameter names, and refuse the rest.
+    A parameter should take the modes it names, and refuse the rest.
 
-    Given: An owner taking any mode, and one taking Transactional only
+    Given: A parameter taking any mode, and one taking Transactional only
     When: Each is given an immediate and a transactional event
     Then: The first takes both, and the second refuses the immediate one
     """

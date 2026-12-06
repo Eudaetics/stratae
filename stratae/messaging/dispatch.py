@@ -89,17 +89,17 @@ def gather(event, calls, /):
 
 lint = Signal("lint", Gather())
 dispatchers = {**SYNC_DISPATCHERS, Gather: gather}
-dispatch = dispatcher_for("Events", dispatchers, lint, lint.pattern)
+dispatch = dispatcher_for(dispatchers, lint, lint.pattern)
 print(dispatch(lint, {"style": lambda: 1, "types": lambda: 2}))
 
 try:
-    dispatcher_for("Events", SYNC_DISPATCHERS, lint, lint.pattern)
+    dispatcher_for(SYNC_DISPATCHERS, lint, lint.pattern)
 except TypeError as error:
     print(error)
 ```
 ```{output}
 [1, 2]
-Events has no dispatcher for 'Gather' events like 'lint'; give it one
+no dispatcher for 'Gather' events like 'lint'; give one in dispatchers=
 ```
 ````
 """
@@ -206,13 +206,10 @@ async def respond_async[K, R](event: Named, calls: Mapping[K, Callable[[], Await
     return await _responder(event, calls)()
 
 
-def dispatcher_for[D](
-    owner: str, dispatchers: Mapping[type, D], event: Named, pattern: object, /
-) -> D:
+def dispatcher_for[D](dispatchers: Mapping[type, D], event: Named, pattern: object, /) -> D:
     """
     Return the dispatcher for the pattern's exact type.
 
-    :param owner: The owner's class name, for the error.
     :param dispatchers: The dispatchers, by pattern type.
     :param event: The event, for the error.
     :param pattern: The event's pattern.
@@ -221,7 +218,7 @@ def dispatcher_for[D](
     try:
         return dispatchers[type(pattern)]
     except KeyError:
-        raise TypeError(_NO_DISPATCHER.format(owner, type(pattern).__name__, event.name)) from None
+        raise TypeError(_NO_DISPATCHER.format(type(pattern).__name__, event.name)) from None
 
 
 def _responder[K, C](event: Named, calls: Mapping[K, C], /) -> C:
@@ -243,4 +240,4 @@ ASYNC_DISPATCHERS: Mapping[type, AsyncDispatcher] = MappingProxyType(
 
 _NO_RESPONDER = "no responder attached to request {!r}"
 _RESPONDERS = "request {!r} has {} responders; exactly one is required"
-_NO_DISPATCHER = "{} has no dispatcher for {!r} events like {!r}; give it one"
+_NO_DISPATCHER = "no dispatcher for {!r} events like {!r}; give one in dispatchers="

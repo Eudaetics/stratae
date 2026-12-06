@@ -7,7 +7,7 @@ nothing, which is not the same as taking `None`. Each holds a pattern. Make them
 defaults to the payload type's name, so a signal must be named.
 
 An event is invariant in its payload, so it can't be widened to take another payload. It's
-covariant in its pattern, so an owner taking any pattern of some result takes it. Events and
+covariant in its pattern, so a parameter taking any pattern of some result takes it. Events and
 signals are values: two built from the same parts are equal and hash alike.
 
 A pattern says what emitting an event returns, and what each attached function may return.
@@ -240,7 +240,7 @@ class Event[Payload, Pat: Pattern[Any, Any]]:
     An operation taking a payload: its name, its payload type, and its pattern.
 
     Invariant in its payload, so it can't be widened to take another payload. Covariant in its
-    pattern, so an owner taking any {py:class}`Pattern` of some result takes it.
+    pattern, so a parameter taking any {py:class}`Pattern` of some result takes it.
     """
 
     name: str

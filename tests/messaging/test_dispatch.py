@@ -214,13 +214,13 @@ def test_dispatcher_lookup_is_exact() -> None:
     """
     # Arrange
     loud = Signal("lint", _LoudPubSub())
-    refusal = r"^Events has no dispatcher for '_LoudPubSub' events like 'lint'; give it one$"
+    refusal = r"^no dispatcher for '_LoudPubSub' events like 'lint'; give one in dispatchers=$"
 
     # Act / Assert
-    assert dispatcher_for("Events", SYNC_DISPATCHERS, _SAVED, PubSub()) is fan_out
-    assert dispatcher_for("Events", SYNC_DISPATCHERS, _PRICE, Request(int)) is respond
+    assert dispatcher_for(SYNC_DISPATCHERS, _SAVED, PubSub()) is fan_out
+    assert dispatcher_for(SYNC_DISPATCHERS, _PRICE, Request(int)) is respond
     with pytest.raises(TypeError, match=refusal):
-        dispatcher_for("Events", SYNC_DISPATCHERS, loud, loud.pattern)
+        dispatcher_for(SYNC_DISPATCHERS, loud, loud.pattern)
 
 
 def test_default_dispatchers_cover_pubsub_and_request_and_are_read_only() -> None:
