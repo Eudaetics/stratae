@@ -17,8 +17,11 @@ This test suite verifies the following behaviors:
 - pubsub's events are typed by their delivery mode, a user's own included, and a value that
   isn't a mode is refused, as is a mode on a request.
 - An owner taking any delivery mode takes each, and one taking Transactional refuses Immediate.
+- Events and signals are Named, so a registry holds both, and a registry gives a read-only map
+  typed by its key and call.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from types import NoneType
 from typing import assert_type
@@ -37,6 +40,7 @@ from stratae.messaging.event import (
     pubsub,
     request,
 )
+from stratae.messaging.registry import Named, Registry
 
 
 class _Order:
@@ -251,3 +255,32 @@ def test_only_modes_are_modes() -> None:
     assert pubsub(_Order, mode="later").pattern.mode == "later"  # pyright: ignore[reportArgumentType]
     with pytest.raises(TypeError, match="mode"):
         request(_PlaceOrder, mode=Transactional())  # pyright: ignore[reportCallIssue]
+
+
+def test_events_and_signals_are_named() -> None:
+    """
+    Events and signals should meet Named, and a registry should be typed by its key and call.
+
+    Given: A pub/sub event, a request signal, and a registry of str keys and int calls
+    When: Each is assigned to Named, and the registry is given each kind and read
+    Then: Both are taken, its handlers are a typed read-only map, and a wrong key or call is
+        refused
+    """
+    # Arrange
+    placed: Named = pubsub(_Order)
+    ping: Named = request(name="ping", reply=_Order)
+    registry = Registry[str, int]()
+
+    # Act
+    registry.register(placed, "count", 1)
+    registry.register(ping, "count", 2)
+    registry.register(placed, 3, 3)  # pyright: ignore[reportArgumentType]
+    registry.register(placed, "total", "four")  # pyright: ignore[reportArgumentType]
+
+    # Assert
+    assert_type(registry.handlers(placed), Mapping[str, int])
+    assert registry.handlers(placed) == {"count": 1, 3: 3, "total": "four"}
+    assert registry.handlers(ping) == {"count": 2}
+    unregistered = registry.handlers(pubsub(name="other"))
+    unregistered["count"] = 5  # pyright: ignore[reportIndexIssue]
+    assert unregistered == {"count": 5}
