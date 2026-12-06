@@ -292,10 +292,12 @@ def test_middleware_that_isnt_a_generator_function_refused():
 
     Given: A middleware returning a plain value
     When: A scope is built with it
-    Then: MiddlewareKindError says the scope's middleware must be a generator function
+    Then: MiddlewareKindError says the middleware must be a generator function
     """
     # Act / Assert
-    with pytest.raises(MiddlewareKindError, match="must be a generator function"):
+    with pytest.raises(
+        MiddlewareKindError, match=r"^middleware must be a generator function, not "
+    ):
         Scope("work", middleware=(lambda scope: "not a generator",))  # pyright: ignore[reportArgumentType]
 
 
@@ -471,11 +473,15 @@ def test_lone_middleware_refused():
 
     Given: A middleware callable
     When: A scope is built with it alone as middleware
-    Then: A TypeError names the scope
+    Then: A TypeError names the callable
     """
+    # Arrange
+    lone = _recording([], "lone")
+
     # Act / Assert
-    with pytest.raises(TypeError, match="Scope 'work' middleware= takes a tuple of callables"):
-        Scope("work", middleware=_recording([], "lone"))  # pyright: ignore[reportArgumentType]
+    with pytest.raises(TypeError) as caught:
+        Scope("work", middleware=lone)  # pyright: ignore[reportArgumentType]
+    assert str(caught.value) == f"expected a tuple of callables, not {lone!r}"
 
 
 @pytest.mark.parametrize("middleware", ["trace", b"trace"], ids=["str", "bytes"])
@@ -485,10 +491,12 @@ def test_string_middleware_refused(middleware: object):
 
     Given: A string, or bytes, in place of a tuple
     When: A scope is built with it as middleware
-    Then: A TypeError names the scope: a string isn't a tuple, and bytes hold ints
+    Then: A TypeError names what was given: a string isn't a tuple, and bytes hold ints
     """
     # Act / Assert
-    with pytest.raises(TypeError, match="Scope 'work' middleware="):
+    with pytest.raises(
+        TypeError, match=r"^(expected a tuple of callables, not 'trace'|116 isn't callable)$"
+    ):
         Scope("work", middleware=middleware)  # pyright: ignore[reportArgumentType]
 
 
@@ -498,12 +506,10 @@ def test_uncallable_middleware_refused():
 
     Given: A tuple holding None
     When: A scope is built with it as middleware
-    Then: A TypeError names the scope and the item
+    Then: A TypeError names the item
     """
     # Act / Assert
-    with pytest.raises(
-        TypeError, match="Scope 'work' middleware= holds None, which isn't callable"
-    ):
+    with pytest.raises(TypeError, match=r"^None isn't callable$"):
         Scope("work", middleware=(None,))  # pyright: ignore[reportArgumentType]
 
 
@@ -525,11 +531,13 @@ def test_middleware_of_the_wrong_kind_refused(middleware: Any):
 
     Given: An async generator function, or a plain function
     When: A sync scope is built with it as middleware
-    Then: MiddlewareKindError names the scope and the middleware
+    Then: MiddlewareKindError keeps the middleware and names it
     """
     # Act / Assert
-    with pytest.raises(MiddlewareKindError, match=rf"Scope 'work'.*{middleware.__name__}"):
+    with pytest.raises(MiddlewareKindError) as caught:
         Scope("work", middleware=(middleware,))
+    assert caught.value.middleware is middleware
+    assert str(caught.value) == f"middleware must be a generator function, not {middleware!r}"
 
 
 def test_middleware_kept_as_tuple():
@@ -657,7 +665,7 @@ def test_contextmanager_middleware_refused_on_activation():
 
     Given: A scope whose middleware is a `@contextmanager` function
     When: The scope is activated
-    Then: MiddlewareKindError names the scope and the middleware, and the scope isn't active
+    Then: MiddlewareKindError keeps the middleware and names it, and the scope isn't active
     """
 
     # Arrange
@@ -668,6 +676,11 @@ def test_contextmanager_middleware_refused_on_activation():
     scope = Scope("work", middleware=(timed,))  # pyright: ignore[reportArgumentType]
 
     # Act / Assert
-    with pytest.raises(MiddlewareKindError, match=r"Scope 'work'.*decorator returning"), scope:
+    with pytest.raises(MiddlewareKindError) as caught, scope:
         pass
+    assert caught.value.middleware is timed
+    assert str(caught.value) == (
+        "middleware must be a generator function, or a decorator returning its generator, "
+        f"not {timed!r}"
+    )
     assert not scope.is_active()

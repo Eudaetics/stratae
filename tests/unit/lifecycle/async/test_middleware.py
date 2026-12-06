@@ -208,11 +208,15 @@ def test_middleware_of_the_wrong_kind_refused(middleware: object):
 
     Given: An async def that isn't a generator, or a plain function
     When: An async scope is built with it as middleware
-    Then: MiddlewareKindError names the scope and the middleware, before anything is called
+    Then: MiddlewareKindError keeps the middleware and names it, before anything is called
     """
     # Act / Assert
-    with pytest.raises(MiddlewareKindError, match=r"AsyncScope 'work'.*generator function"):
+    with pytest.raises(MiddlewareKindError) as caught:
         AsyncScope("work", middleware=(middleware,))  # pyright: ignore[reportArgumentType]
+    assert caught.value.middleware is middleware
+    assert str(caught.value) == (
+        f"middleware must be a generator function or an async one, not {middleware!r}"
+    )
 
 
 async def _async_swallow(scope: AsyncScope) -> AsyncGenerator[None]:
@@ -390,13 +394,19 @@ async def test_context_manager_middleware_refused_on_activation(middleware: Call
     Given: An async scope whose middleware is an `@asynccontextmanager` or `@contextmanager`
         function
     When: The scope is activated
-    Then: MiddlewareKindError names the scope and the middleware, and the scope isn't active
+    Then: MiddlewareKindError keeps the middleware and names it, and the scope isn't active
     """
     # Arrange
     scope = AsyncScope("work", middleware=(middleware,))
 
     # Act / Assert
-    with pytest.raises(MiddlewareKindError, match=r"AsyncScope 'work'.*decorator returning"):
+    with pytest.raises(MiddlewareKindError) as caught:
         async with scope:
             pass
+    assert caught.value.middleware is middleware
+    assert caught.value.wanted in {
+        "a generator function, or a decorator returning its generator",
+        "an async generator function, or a decorator returning its async generator",
+    }
+    assert str(caught.value) == f"middleware must be {caught.value.wanted}, not {middleware!r}"
     assert not scope.is_active()

@@ -227,16 +227,13 @@ class Middleware:
             isn't callable.
         """
         for half in ("publish", "handle"):
-            items = checked_callables(getattr(self, half), f"Middleware {half}=")
+            items = checked_callables(getattr(self, half))
             object.__setattr__(self, half, items)
 
-    def require(
-        self, bus: str, kind: Kind, /, *, publish: bool = True, handle: bool = True
-    ) -> None:
+    def require(self, kind: Kind, /, *, publish: bool = True, handle: bool = True) -> None:
         """
         Refuse any middleware in the selected halves of the wrong kind for the bus.
 
-        :param bus: The bus's name, for the error message.
         :param kind: The bus's {py:class}`Kind <stratae.kind.Kind>`: one that awaits
             takes only an `async def`, and one that doesn't only a sync function.
         :param publish: Whether to check the `publish` half; a consumer doesn't run it.
@@ -248,4 +245,4 @@ class Middleware:
             *(self.publish if publish else ()),
             *(self.handle if handle else ()),
         )
-        refuse_kind(selected, bus, kind)
+        refuse_kind(selected, kind)

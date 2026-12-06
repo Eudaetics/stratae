@@ -146,7 +146,7 @@ class RabbitMQConsumer:
             if its envelope can't be read. Random by default.
         :raises MiddlewareKindError: If any `handle` middleware isn't an `async def`.
         """
-        middleware.require(type(self).__name__, ASYNC, publish=False)
+        middleware.require(ASYNC, publish=False)
         self._envelope_factory = envelope_factory
         self._handle_middleware = middleware.handle
         self._deserializer = deserializer

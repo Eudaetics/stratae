@@ -1846,11 +1846,14 @@ def test_consumer_refuses_sync_middleware():
 
     Given: Handle middleware that's a sync function
     When: A RabbitMQConsumer is built with it
-    Then: MiddlewareKindError says the consumer's middleware must be an async def
+    Then: MiddlewareKindError keeps the middleware and says it must be an async def
     """
     # Act / Assert
-    with pytest.raises(MiddlewareKindError, match="RabbitMQConsumer middleware must be an async"):
+    with pytest.raises(MiddlewareKindError) as caught:
         RabbitMQConsumer(_URL, deserializer=_decode, middleware=Middleware(handle=(_sync,)))
+
+    assert caught.value.middleware is _sync
+    assert str(caught.value) == f"middleware must be an async def, not {_sync!r}"
 
 
 async def test_timeout_middleware_nacks(

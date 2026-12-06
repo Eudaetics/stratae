@@ -1,9 +1,9 @@
 """
-Whether an owner runs what it's given synchronously or asynchronously, as a value of facts.
+Whether a bus, binding or decorator runs calls synchronously or asynchronously, as facts.
 
-A {py:class}`Kind` holds facts about how an owner runs calls, starting with whether it awaits
+A {py:class}`Kind` holds facts about how something runs calls, starting with whether it awaits
 them. {py:data}`SYNC` doesn't await, and {py:data}`ASYNC` does. Each package that runs calls
-picks what differs between the two by rules from those facts, once, when an owner is built.
+picks what differs between the two by rules from those facts, once, when a bus is built.
 So a new operation is a new rule, with no change to `Kind`. A kind of your own is defined by
 its facts, and every package treats it accordingly.
 
@@ -29,7 +29,7 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True, slots=True)
 class Kind:
-    """Facts about how an owner runs calls, which each package's rules read."""
+    """Facts about how a bus, binding or decorator runs calls, which each package's rules read."""
 
     awaits: bool
     """
