@@ -5,7 +5,7 @@ Each `assert_type` checks an exact type. Each `# pyright: ignore[rule]` marks an
 error. Pyright runs over this file in strict mode with `reportUnnecessaryTypeIgnoreComment`, so
 a marked line that stops being an error fails the check. Every line also runs under pytest.
 
-Overloads: `pubsub` has 2 and `request` has 2.
+Overloads: `pubsub` has 2, `request` has 2, `Handles` has 2 and `AsyncHandles` has 4.
 
 This test suite verifies the following behaviors:
 
@@ -24,16 +24,20 @@ This test suite verifies the following behaviors:
   typed by its key and call, and lists its events as Named.
 - Each built-in dispatcher meets its protocol, a fan-out returns its keys with their errors,
   and a respond returns its call's reply.
+- Handles and AsyncHandles take a handler of the event's payload returning what its pattern
+  takes, and return it typed by the event. Handles refuses an async function, and AsyncHandles
+  keeps one a coroutine function.
 """
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Callable, Coroutine, Mapping
 from dataclasses import dataclass
 from types import NoneType
-from typing import assert_type
+from typing import Any, assert_type
 
 import pytest
 
+from stratae.depends import inject
 from stratae.messaging.dispatch import (
     ASYNC_DISPATCHERS,
     SYNC_DISPATCHERS,
@@ -57,6 +61,7 @@ from stratae.messaging.event import (
     pubsub,
     request,
 )
+from stratae.messaging.handling import AsyncHandles, Handles
 from stratae.messaging.registry import Registry
 
 
@@ -380,3 +385,146 @@ async def test_dispatchers_are_typed() -> None:
     assert_type(respond(priced, {"price": lambda: order}), _Order)
     assert_type(await respond_async(priced, {"price": answer}), _Order)
     assert (len(sync), len(awaited)) == (2, 2)
+
+
+def test_wrong_payload_or_result_is_a_type_error() -> None:
+    """
+    A handler of another payload, or a responder of another reply, should be a type error.
+
+    Given: A pub/sub event of _Order and a request replying _Order
+    When: Each decorator is given a handler of _Invoice, and a responder giving _Invoice
+    Then: Pyright refuses each, and each is still registered at runtime
+    """
+    # Arrange
+    placed = pubsub(_Order)
+    priced = request(_PlaceOrder, reply=_Order)
+    registered: list[Callable[..., object]] = []
+
+    def invoiced(invoice: _Invoice, /) -> None:
+        return None
+
+    def wrong_reply(order: _PlaceOrder, /) -> _Invoice:
+        return _Invoice()
+
+    # Act
+    Handles(placed, registered.append)(invoiced)  # pyright: ignore[reportArgumentType]
+    Handles(priced, registered.append)(wrong_reply)  # pyright: ignore[reportArgumentType]
+    AsyncHandles(placed, registered.append)(invoiced)  # pyright: ignore[reportCallIssue, reportArgumentType]
+    AsyncHandles(priced, registered.append)(wrong_reply)  # pyright: ignore[reportCallIssue, reportArgumentType]
+
+    # Assert
+    assert registered == [invoiced, wrong_reply, invoiced, wrong_reply]
+
+
+def test_pubsub_handler_returning_a_value_is_a_type_error() -> None:
+    """
+    A pub/sub handler should return nothing.
+
+    Given: A pub/sub event and a signal
+    When: Each decorator is given a handler returning an int
+    Then: Pyright refuses each
+    """
+    # Arrange
+    placed = pubsub(_Order)
+    tick = pubsub(name="tick")
+    registered: list[Callable[..., object]] = []
+
+    def counted(order: _Order, /) -> int:
+        return 1
+
+    def ticked() -> int:
+        return 1
+
+    # Act
+    Handles(placed, registered.append)(counted)  # pyright: ignore[reportArgumentType]
+    Handles(tick, registered.append)(ticked)  # pyright: ignore[reportArgumentType]
+    AsyncHandles(placed, registered.append)(counted)  # pyright: ignore[reportCallIssue, reportArgumentType]
+    AsyncHandles(tick, registered.append)(ticked)  # pyright: ignore[reportCallIssue, reportArgumentType]
+
+    # Assert
+    assert len(registered) == 4
+
+
+def test_async_function_on_handling_is_a_type_error() -> None:
+    """
+    Handles should refuse an async function, which a sync caller can't await.
+
+    Given: A pub/sub event, a request and a signal
+    When: Handles is given an async function for each
+    Then: Pyright refuses each
+    """
+    # Arrange
+    placed = pubsub(_Order)
+    priced = request(_PlaceOrder, reply=_Order)
+    tick = pubsub(name="tick")
+    registered: list[Callable[..., object]] = []
+
+    async def notified(order: _Order, /) -> None:
+        await asyncio.sleep(0)
+
+    async def answered(order: _PlaceOrder, /) -> _Order:
+        await asyncio.sleep(0)
+        return _Order()
+
+    async def ticked() -> None:
+        await asyncio.sleep(0)
+
+    # Act
+    Handles(placed, registered.append)(notified)  # pyright: ignore[reportArgumentType]
+    Handles(priced, registered.append)(answered)  # pyright: ignore[reportArgumentType]
+    Handles(tick, registered.append)(ticked)  # pyright: ignore[reportArgumentType]
+
+    # Assert
+    assert len(registered) == 3
+
+
+async def test_decorated_function_keeps_its_type() -> None:
+    """
+    A handler should come back typed by its event, and stay a coroutine function if async.
+
+    Given: Sync, async and injected async handlers of a request, and a handler of a signal
+    When: Each is given to its decorator
+    Then: Each is the same object, typed by the event's payload and reply
+    """
+    # Arrange
+    priced = request(_PlaceOrder, reply=_Order)
+    tick = pubsub(name="tick")
+    registered: list[Callable[..., object]] = []
+
+    def answered(order: _PlaceOrder, /) -> _SpecialOrder:
+        return _SpecialOrder()
+
+    async def awaited(order: _PlaceOrder, /) -> _SpecialOrder:
+        await asyncio.sleep(0)
+        return _SpecialOrder()
+
+    @inject
+    async def injected(order: _PlaceOrder, /) -> _SpecialOrder:
+        await asyncio.sleep(0)
+        return _SpecialOrder()
+
+    def ticked() -> None:
+        return None
+
+    # Act
+    sync = Handles(priced, registered.append)(answered)
+    async_ = AsyncHandles(priced, registered.append)(awaited)
+    plain = AsyncHandles(priced, registered.append)(answered)
+    through_inject = AsyncHandles(priced, registered.append)(injected)
+    signal = Handles(tick, registered.append)(ticked)
+
+    # Assert
+    assert_type(sync, Callable[[_PlaceOrder], _Order])
+    assert_type(async_, Callable[[_PlaceOrder], Coroutine[Any, Any, _Order]])
+    assert_type(plain, Callable[[_PlaceOrder], _Order])
+    assert_type(through_inject, Callable[[_PlaceOrder], Coroutine[Any, Any, _Order]])
+    assert_type(signal, Callable[[], None])
+    assert registered == [answered, awaited, answered, injected, ticked]
+    assert (sync, async_, plain, through_inject, signal) == (
+        answered,
+        awaited,
+        answered,
+        injected,
+        ticked,
+    )
+    assert isinstance(await through_inject(_PlaceOrder()), _SpecialOrder)
