@@ -16,8 +16,8 @@ chain:
 - With no middleware, the chain is the innermost call.
 
 refuse_kind:
-- A sync owner refuses an async def middleware, and an async owner anything but one, naming
-  the owner, the middleware and the kind it takes.
+- A kind that doesn't await refuses an async def middleware, and one that awaits anything but
+  one. The error keeps the middleware and the kind it had to be, and its message names both.
 """
 
 import asyncio
@@ -198,20 +198,24 @@ async def _async(call: Any, next: Callable[[Any], Awaitable[Any]]) -> Any:
 
 @pytest.mark.parametrize(
     ("kind", "middleware", "wanted"),
-    [(SYNC, _async, "a sync function"), (ASYNC, _sync, "an async def")],
-    ids=["sync-owner", "async-owner"],
+    [(SYNC, _async, "a sync function returning a value"), (ASYNC, _sync, "an async def")],
+    ids=["sync", "async"],
 )
 def test_refuse_kind(kind: Kind, middleware: Any, wanted: str):
     """
-    An owner should refuse middleware of the wrong kind, naming it and the kind it takes.
+    Middleware of the wrong kind should be refused, keeping it and the kind it had to be.
 
-    Given: A sync owner and an async def middleware, or an async owner and a sync one
+    Given: A kind that doesn't await and an async def middleware, or one that does and a sync one
     When: The middleware is checked
-    Then: MiddlewareKindError names the owner, the middleware and the kind wanted, and the
-        right kind passes
+    Then: The right kind passes, and MiddlewareKindError keeps the wrong one and the kind it
+        had to be, naming both
     """
     right = _async if kind.awaits else _sync
-    refuse_kind((right,), "owner", kind)
+    refuse_kind((right,), kind)
 
-    with pytest.raises(MiddlewareKindError, match=rf"owner middleware must be {wanted}"):
-        refuse_kind((right, middleware), "owner", kind)
+    with pytest.raises(MiddlewareKindError) as caught:
+        refuse_kind((right, middleware), kind)
+
+    assert caught.value.middleware is middleware
+    assert caught.value.wanted == wanted
+    assert str(caught.value) == f"middleware must be {wanted}, not {middleware!r}"

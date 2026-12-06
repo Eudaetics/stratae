@@ -542,7 +542,7 @@ def test_sync_middleware_refused(store: InMemoryOutboxStore):
 
     Given: Publish middleware that's a sync function
     When: A producer is built with it
-    Then: MiddlewareKindError says OutboxProducer middleware must be an async def
+    Then: MiddlewareKindError keeps the middleware and says it must be an async def
     """
 
     # Arrange
@@ -550,8 +550,11 @@ def test_sync_middleware_refused(store: InMemoryOutboxStore):
         return next(call)
 
     # Act / Assert
-    with pytest.raises(MiddlewareKindError, match="OutboxProducer middleware must be an async"):
+    with pytest.raises(MiddlewareKindError) as caught:
         OutboxProducer[object](store, _encode, middleware=Middleware(publish=(sync,)))
+
+    assert caught.value.middleware is sync
+    assert str(caught.value) == f"middleware must be an async def, not {sync!r}"
 
 
 _REQUEST_REFUSED = r"^OutboxProducer doesn't support Request events: it holds PubSub events only$"

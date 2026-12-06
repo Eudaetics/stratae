@@ -74,7 +74,7 @@ def _gives_async_generator[Scope](
 
 
 def _returning[Scope, Gen](
-    item: Callable[[Scope], Gen], kind: type, owner: str, wanted: str
+    item: Callable[[Scope], Gen], kind: type, wanted: str
 ) -> Callable[[Scope], Gen]:
     """
     Return `item` checked on each call: what it returns must be a `kind`.
@@ -85,25 +85,25 @@ def _returning[Scope, Gen](
     def checked(scope: Scope) -> Gen:
         gen = item(scope)
         if not isinstance(gen, kind):
-            raise MiddlewareKindError(owner, item, wanted)
+            raise MiddlewareKindError(item, wanted)
         return gen
 
     return checked
 
 
-def _as_generator_fn[Scope](item: GeneratorFn[Scope], owner: str) -> GeneratorFn[Scope]:
+def _as_generator_fn[Scope](item: GeneratorFn[Scope]) -> GeneratorFn[Scope]:
     """Return a generator function middleware as it is, or a decorated one checked per call."""
     if call_result(item).hidden:
-        return _returning(item, Generator, owner, _RETURNS_GENERATOR)
+        return _returning(item, Generator, _RETURNS_GENERATOR)
     return item
 
 
 def _as_async_generator_fn[Scope](
-    item: AsyncGeneratorFn[Scope], owner: str
+    item: AsyncGeneratorFn[Scope],
 ) -> AsyncGeneratorFn[Scope]:
     """Return an async generator function middleware as it is, or a decorated one checked."""
     if call_result(item).hidden:
-        return _returning(item, AsyncGenerator, owner, _RETURNS_ASYNC_GENERATOR)
+        return _returning(item, AsyncGenerator, _RETURNS_ASYNC_GENERATOR)
     return item
 
 
@@ -114,7 +114,7 @@ _RETURNS_ASYNC_GENERATOR = (
 
 
 def sync_layers[Scope](
-    middleware: tuple[GeneratorFn[Scope], ...], owner: str
+    middleware: tuple[GeneratorFn[Scope], ...],
 ) -> tuple[SyncLayer[Scope], ...]:
     """
     Return each of a sync scope's middleware with its exit.
@@ -124,14 +124,13 @@ def sync_layers[Scope](
     found: list[SyncLayer[Scope]] = []
     for item in middleware:
         if not _gives_generator(item):
-            raise MiddlewareKindError(owner, item, "a generator function")
-        found.append((_as_generator_fn(item, owner), False, _leaving(item, SYNC)))
+            raise MiddlewareKindError(item, "a generator function")
+        found.append((_as_generator_fn(item), False, _leaving(item, SYNC)))
     return tuple(found)
 
 
 def async_layers[Scope](
     middleware: tuple[GeneratorFn[Scope] | AsyncGeneratorFn[Scope], ...],
-    owner: str,
 ) -> tuple[SyncLayer[Scope] | AsyncLayer[Scope], ...]:
     """
     Return each of an async scope's middleware with its kind and exit.
@@ -141,11 +140,11 @@ def async_layers[Scope](
     found: list[SyncLayer[Scope] | AsyncLayer[Scope]] = []
     for item in middleware:
         if _gives_async_generator(item):
-            found.append((_as_async_generator_fn(item, owner), True, _leaving_async(item)))
+            found.append((_as_async_generator_fn(item), True, _leaving_async(item)))
         elif _gives_generator(item):
-            found.append((_as_generator_fn(item, owner), False, _leaving(item, ASYNC)))
+            found.append((_as_generator_fn(item), False, _leaving(item, ASYNC)))
         else:
-            raise MiddlewareKindError(owner, item, "a generator function or an async one")
+            raise MiddlewareKindError(item, "a generator function or an async one")
     return tuple(found)
 
 

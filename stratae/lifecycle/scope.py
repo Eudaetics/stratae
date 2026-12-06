@@ -324,9 +324,8 @@ class BaseScope[Middleware]:
         _validate_types(name, isolation, storage)
         _validate_threads(name, isolation, threads)
         _validate_requires(name, isolation, requires)
-        owner = f"{type(self).__name__} {name!r}"
-        self._middleware = checked_callables(middleware, f"{owner} middleware=")
-        self._build_layers(owner)
+        self._middleware = checked_callables(middleware)
+        self._build_layers()
         self._plain = requires is None and not self._middleware
 
         self.name: str = name
@@ -362,7 +361,7 @@ class BaseScope[Middleware]:
         return self._middleware
 
     @abstractmethod
-    def _build_layers(self, owner: str) -> None:
+    def _build_layers(self) -> None:
         """
         Pair each middleware with its exit, as this kind of scope runs it.
 
@@ -536,9 +535,9 @@ class Scope(BaseScope[ScopeMiddleware]):
     _layers: tuple[SyncLayer["Scope"], ...]
     """Each middleware and its exit."""
 
-    def _build_layers(self, owner: str) -> None:
+    def _build_layers(self) -> None:
         """Pair each middleware with its exit, refusing one that isn't a generator function."""
-        self._layers = sync_layers(self._middleware, owner)
+        self._layers = sync_layers(self._middleware)
 
     def __enter__(self) -> None:
         """
@@ -673,9 +672,9 @@ class AsyncScope(BaseScope[AsyncScopeMiddleware]):
     _layers: tuple[SyncLayer["AsyncScope"] | AsyncLayer["AsyncScope"], ...]
     """Each middleware, flagged by whether it's an async generator function, and its exit."""
 
-    def _build_layers(self, owner: str) -> None:
+    def _build_layers(self) -> None:
         """Pair each middleware with its kind and exit, refusing one of another kind."""
-        self._layers = async_layers(self._middleware, owner)
+        self._layers = async_layers(self._middleware)
 
     async def __aenter__(self) -> None:
         """

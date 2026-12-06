@@ -1619,7 +1619,7 @@ def test_sync_middleware_refused():
 
     Given: Handle middleware that's a sync function
     When: An AsyncDirectBus is built with it
-    Then: MiddlewareKindError says AsyncDirectBus middleware must be an async def
+    Then: MiddlewareKindError keeps the middleware and says it must be an async def
     """
 
     # Arrange
@@ -1627,8 +1627,11 @@ def test_sync_middleware_refused():
         return next(call)
 
     # Act / Assert
-    with pytest.raises(MiddlewareKindError, match="AsyncDirectBus middleware must be an async"):
+    with pytest.raises(MiddlewareKindError) as caught:
         AsyncDirectBus(middleware=Middleware(handle=(sync,)))
+
+    assert caught.value.middleware is sync
+    assert str(caught.value) == f"middleware must be an async def, not {sync!r}"
 
 
 async def test_handle_middleware_reads_publish_headers():

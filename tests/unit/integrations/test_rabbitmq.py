@@ -1144,11 +1144,14 @@ def test_publisher_refuses_sync_middleware():
 
     Given: Publish middleware that's a sync function
     When: A RabbitMQPublisher is built with it
-    Then: MiddlewareKindError says the publisher's middleware must be an async def
+    Then: MiddlewareKindError keeps the middleware and says it must be an async def
     """
     # Act / Assert
-    with pytest.raises(MiddlewareKindError, match="RabbitMQPublisher middleware must be an async"):
+    with pytest.raises(MiddlewareKindError) as caught:
         RabbitMQPublisher(_URL, serializer=_encode, middleware=Middleware(publish=(_sync,)))
+
+    assert caught.value.middleware is _sync
+    assert str(caught.value) == f"middleware must be an async def, not {_sync!r}"
 
 
 def test_publisher_accepts_shared_middleware():

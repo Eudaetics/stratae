@@ -144,7 +144,7 @@ class Hooks[Payload, Result]:
         """
         slots = (before, success, failure, complete)
         for slot, hooks in zip(_SLOTS, slots, strict=True):
-            object.__setattr__(self, slot, checked_callables(hooks, f"Hooks {slot}="))
+            object.__setattr__(self, slot, checked_callables(hooks))
         is_async = any(is_async_callable(hook) for slot in _SLOTS for hook in getattr(self, slot))
         object.__setattr__(self, "has_async", is_async)
 

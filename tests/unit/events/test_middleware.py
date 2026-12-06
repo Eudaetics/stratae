@@ -104,10 +104,12 @@ def test_lone_middleware_raises_clear_error(given: object) -> None:
 
     Given: One middleware, or a string, passed as publish= instead of a tuple
     When: Middleware is built
-    Then: A TypeError says Middleware publish= takes a tuple of callables
+    Then: A TypeError says it expected a tuple of callables, naming what was given
     """
-    with pytest.raises(TypeError, match="Middleware publish= takes a tuple of callables"):
+    with pytest.raises(TypeError) as caught:
         Middleware(publish=cast(Any, given))
+
+    assert str(caught.value) == f"expected a tuple of callables, not {given!r}"
 
 
 def test_uncallable_middleware_raises_clear_error() -> None:
@@ -118,7 +120,7 @@ def test_uncallable_middleware_raises_clear_error() -> None:
     When: Middleware is built with it as handle=
     Then: A TypeError names the entry that isn't callable
     """
-    with pytest.raises(TypeError, match="Middleware handle= holds None, which isn't callable"):
+    with pytest.raises(TypeError, match=r"^None isn't callable$"):
         Middleware(handle=cast(Any, (_sync, None)))
 
 
@@ -130,31 +132,28 @@ def test_uncallable_hook_raises_clear_error() -> None:
     When: Hooks is built
     Then: A TypeError names the entry that isn't callable
     """
-    with pytest.raises(TypeError, match="Hooks before= holds 'audit', which isn't callable"):
+    with pytest.raises(TypeError, match=r"^'audit' isn't callable$"):
         Hooks(before=cast(Any, ("audit",)))
 
 
 @pytest.mark.parametrize(
-    ("bus", "asynchronous", "wrong"),
-    [
-        ("DirectBus", False, _async),
-        ("DirectBus", False, _generator),
-        ("DirectBus", False, _context_manager),
-        ("AsyncDirectBus", True, _sync),
-    ],
+    ("asynchronous", "wrong"),
+    [(False, _async), (False, _generator), (False, _context_manager), (True, _sync)],
     ids=["sync-bus-async-def", "sync-bus-generator", "sync-bus-contextmanager", "async-bus"],
 )
-def test_require_refuses_the_wrong_kind(bus: str, asynchronous: bool, wrong: Any) -> None:
+def test_require_refuses_the_wrong_kind(asynchronous: bool, wrong: Any) -> None:
     """
     Require should refuse middleware of the wrong kind for the bus, in either half.
 
     Given: Handle middleware of the wrong kind for a sync or an async bus, including a
         generator function or a contextlib context manager left over from older middleware
     When: require is called for that bus
-    Then: MiddlewareKindError names the bus
+    Then: MiddlewareKindError keeps the refused middleware
     """
-    with pytest.raises(MiddlewareKindError, match=bus):
-        Middleware(handle=(wrong,)).require(bus, ASYNC if asynchronous else SYNC)
+    with pytest.raises(MiddlewareKindError) as caught:
+        Middleware(handle=(wrong,)).require(ASYNC if asynchronous else SYNC)
+
+    assert caught.value.middleware is wrong
 
 
 def test_require_checks_only_selected_half() -> None:
@@ -167,7 +166,7 @@ def test_require_checks_only_selected_half() -> None:
     """
     middleware = Middleware(publish=(_sync,), handle=(_async,))
 
-    middleware.require("DirectBus", SYNC, handle=False)
+    middleware.require(SYNC, handle=False)
 
 
 # endregion

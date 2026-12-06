@@ -120,9 +120,9 @@ def test_middleware_require_follows_whether_the_kind_awaits() -> None:
     async_middleware = Middleware(publish=(passing_async,))
 
     # Act / Assert
-    async_middleware.require("bus", _AWAITS)
-    sync_middleware.require("bus", _DOESNT_AWAIT)
+    async_middleware.require(_AWAITS)
+    sync_middleware.require(_DOESNT_AWAIT)
     with pytest.raises(MiddlewareKindError, match="must be an async def"):
-        sync_middleware.require("bus", _AWAITS)
+        sync_middleware.require(_AWAITS)
     with pytest.raises(MiddlewareKindError, match="must be a sync function"):
-        async_middleware.require("bus", _DOESNT_AWAIT)
+        async_middleware.require(_DOESNT_AWAIT)

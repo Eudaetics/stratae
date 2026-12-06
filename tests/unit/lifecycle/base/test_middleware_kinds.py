@@ -141,5 +141,7 @@ def test_a_callable_returning_a_generator_fits_but_is_refused() -> None:
         yield
 
     # Act / Assert
-    with pytest.raises(MiddlewareKindError, match="must be a generator function"):
+    with pytest.raises(
+        MiddlewareKindError, match=r"^middleware must be a generator function, not "
+    ):
         Scope("work", middleware=(lambda scope: entered(scope),))

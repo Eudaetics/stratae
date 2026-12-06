@@ -464,7 +464,7 @@ class OutboxProducer[Target]:
             publisher needs the same `headers`.
         :raises MiddlewareKindError: If any `publish` middleware isn't an `async def`.
         """
-        middleware.require(type(self).__name__, ASYNC, handle=False)
+        middleware.require(ASYNC, handle=False)
         self._publishing: Publishing[OutboxConfig[Target], Envelope] = Publishing(
             middleware.publish, ASYNC
         )

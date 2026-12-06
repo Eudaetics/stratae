@@ -1832,7 +1832,8 @@ def test_async_middleware_refused():
 
     Given: Publish middleware that's an async def
     When: A DirectBus is built with it
-    Then: MiddlewareKindError says DirectBus middleware must be a sync function
+    Then: MiddlewareKindError keeps the middleware and says it must be a sync function
+        returning a value
     """
 
     # Arrange
@@ -1840,8 +1841,13 @@ def test_async_middleware_refused():
         return await next(call)
 
     # Act / Assert
-    with pytest.raises(MiddlewareKindError, match="DirectBus middleware must be a sync"):
+    with pytest.raises(MiddlewareKindError) as caught:
         DirectBus(middleware=Middleware(publish=(trace,)))
+
+    assert caught.value.middleware is trace
+    assert (
+        str(caught.value) == f"middleware must be a sync function returning a value, not {trace!r}"
+    )
 
 
 def test_unsupported_pattern_fails_before_middleware():

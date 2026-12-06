@@ -127,15 +127,16 @@ def test_lone_hook_raises_clear_error() -> None:
 
     Given: One hook function passed as before= instead of a tuple of them
     When: Hooks are built
-    Then: A TypeError says Hooks before= takes a tuple of callables
+    Then: A TypeError says it expected a tuple of callables, naming the hook
     """
 
     # Arrange
     def hook(event: Any, payload: Any) -> None: ...
 
     # Act / Assert
-    with pytest.raises(TypeError, match="Hooks before= takes a tuple of callables"):
+    with pytest.raises(TypeError) as caught:
         Hooks(before=cast(Any, hook))
+    assert str(caught.value) == f"expected a tuple of callables, not {hook!r}"
 
 
 def test_replace_builds_hooks_through_the_same_checks() -> None:

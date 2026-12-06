@@ -291,7 +291,7 @@ class _Core:
         :param dispatchers: Pattern and dispatcher pairs added to the defaults; later pairs win.
         :raises MiddlewareKindError: If any middleware is the wrong kind for the bus.
         """
-        middleware.require(name, kind)
+        middleware.require(kind)
         self._name = name
         self._kind = kind
         self._awaits = kind.awaits

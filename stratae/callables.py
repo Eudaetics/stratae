@@ -204,39 +204,47 @@ def call_result(fn: Callable[..., object]) -> CallResult:
 class NotATupleError(TypeError):
     """Raised when a single callable or a string is given in place of a tuple of callables."""
 
-    def __init__(self, given_as: str) -> None:
-        """:param given_as: Where it was given, such as `"Hooks before="`."""
-        super().__init__(
-            f"{given_as} takes a tuple of callables, not a single callable or a string"
-        )
+    value: object
+    """What was given in place of the tuple."""
+
+    def __init__(self, value: object) -> None:
+        """
+        Keep what was given, and name it.
+
+        :param value: What was given in place of the tuple.
+        """
+        super().__init__(f"expected a tuple of callables, not {value!r}")
+        self.value = value
 
 
 class NotCallableError(TypeError):
     """Raised when a tuple of callables holds something that isn't callable."""
 
-    def __init__(self, given_as: str, item: object) -> None:
-        """
-        Name where the callables were given, and the item.
+    item: object
+    """The item that isn't callable."""
 
-        :param given_as: Where it was given, such as `"Hooks before="`.
+    def __init__(self, item: object) -> None:
+        """
+        Keep the item, and name it.
+
         :param item: The item that isn't callable.
         """
-        super().__init__(f"{given_as} holds {item!r}, which isn't callable")
+        super().__init__(f"{item!r} isn't callable")
+        self.item = item
 
 
-def checked_callables[T](items: Iterable[T], given_as: str) -> tuple[T, ...]:
+def checked_callables[T](items: Iterable[T], /) -> tuple[T, ...]:
     """
     Return the callables given as a tuple, refusing a single callable, a string, or a non-callable.
 
     :param items: The callables as given, in any iterable.
-    :param given_as: Where they were given, such as `"Hooks before="`, for the error message.
     :raises TypeError: If it's a single callable or a string, or an item isn't callable.
     """
     # A string would otherwise be split into its characters.
     if callable(items) or isinstance(items, str):
-        raise NotATupleError(given_as)
+        raise NotATupleError(items)
     checked = tuple(items)
     for item in checked:
         if not callable(item):
-            raise NotCallableError(given_as, item)
+            raise NotCallableError(item)
     return checked

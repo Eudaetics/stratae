@@ -162,7 +162,7 @@ class RabbitMQPublisher:
         :raises MiddlewareKindError: If any `publish` middleware isn't an `async def`.
         :raises ValueError: If a `topology` config has no named `queue`.
         """
-        middleware.require(type(self).__name__, ASYNC, handle=False)
+        middleware.require(ASYNC, handle=False)
         self._topology = tuple(topology)
         for config in self._topology:
             if config.queue is None:
