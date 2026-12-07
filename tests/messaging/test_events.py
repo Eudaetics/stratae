@@ -1,11 +1,12 @@
 """
-Unit tests for Events.
+Unit tests for Events and AsyncEvents.
 
 This test suite verifies the following behaviors:
 
 - Functions attach in order, are listed in that order, and detach; detaching a function that
   isn't attached does nothing.
-- The same function attached twice to one event is refused by the registry.
+- The same function attached twice to one event is refused by the registry, on Events and on
+  AsyncEvents.
 - An async def function is refused when it's attached.
 - A signal's functions are called with nothing, and an event's with its payload.
 - Every pub/sub function runs; each error goes to on_failure, never to the emitter, and emit
@@ -13,20 +14,27 @@ This test suite verifies the following behaviors:
 - log_failures logs each failure at ERROR on stratae.messaging, with its traceback.
 - An on_failure that raises is logged, and never reaches the emitter.
 - A request returns its responder's reply, and a responder's error reaches the emitter.
-- An event that isn't immediate is refused when it's handled and when it's emitted.
-- A pattern with no dispatcher is refused when it's handled and when it's emitted.
+- An event that isn't immediate is refused when it's handled and when it's emitted, on Events
+  and on AsyncEvents.
+- A pattern with no dispatcher is refused when it's handled and when it's emitted, on Events
+  and on AsyncEvents.
+- AsyncEvents awaits sync and async functions alike, one at a time in attach order, and lists
+  and removes the functions as they were attached.
+- On AsyncEvents, an async pub/sub function's error goes to on_failure, and an async responder's
+  reply is returned.
 """
 
 import asyncio
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 import pytest
 
-from stratae.messaging import Events, Immediate, Transactional, pubsub, request
+from stratae.messaging import AsyncEvents, Events, Immediate, Transactional, pubsub, request
 from stratae.messaging.errors import DuplicateError
-from stratae.messaging.event import Named, Signal
+from stratae.messaging.event import Named, Pattern, Signal
 
 
 class _OrderPlaced:
@@ -66,6 +74,16 @@ class _Gather:
         pass
 
 
+_KINDS = pytest.mark.parametrize("kind", [Events, AsyncEvents])
+
+
+async def _emitted(events: Events | AsyncEvents, signal: Signal[Pattern[Any, Any]], /) -> object:
+    """Emit the signal, awaiting it on AsyncEvents."""
+    if isinstance(events, AsyncEvents):
+        return await events.emit(signal)
+    return events.emit(signal)
+
+
 def test_attach_list_remove() -> None:
     """
     Functions should attach in order, list in that order, and detach.
@@ -95,7 +113,8 @@ def test_attach_list_remove() -> None:
     assert events.handlers(_PLACED) == (first, third)
 
 
-def test_attaching_twice_is_refused() -> None:
+@_KINDS
+def test_attaching_twice_is_refused(kind: type[Events | AsyncEvents]) -> None:
     """
     The same function attached twice to one event should be refused.
 
@@ -104,7 +123,7 @@ def test_attaching_twice_is_refused() -> None:
     Then: The registry's DuplicateError names the function and the event
     """
     # Arrange
-    events = Events()
+    events = kind()
 
     def notify(order: _OrderPlaced) -> None: ...
 
@@ -294,7 +313,8 @@ def test_request_returns_its_reply() -> None:
     assert caught.value is error
 
 
-def test_transactional_event_is_refused() -> None:
+@_KINDS
+async def test_transactional_event_is_refused(kind: type[Events | AsyncEvents]) -> None:
     """
     An event that isn't immediate should be refused when it's handled and when it's emitted.
 
@@ -303,7 +323,7 @@ def test_transactional_event_is_refused() -> None:
     Then: Each raises a TypeError saying only immediate events are delivered
     """
     # Arrange
-    events = Events()
+    events = kind()
     stored = pubsub(name="orders.placed", mode=Transactional())
     refusal = (
         r"^Events and AsyncEvents deliver immediate events only, "
@@ -314,10 +334,11 @@ def test_transactional_event_is_refused() -> None:
     with pytest.raises(TypeError, match=refusal):
         events.handle(stored)
     with pytest.raises(TypeError, match=refusal):
-        events.emit(stored)
+        await _emitted(events, stored)
 
 
-def test_pattern_with_no_dispatcher_is_refused() -> None:
+@_KINDS
+async def test_pattern_with_no_dispatcher_is_refused(kind: type[Events | AsyncEvents]) -> None:
     """
     A pattern with no dispatcher should be refused when it's handled and when it's emitted.
 
@@ -326,7 +347,7 @@ def test_pattern_with_no_dispatcher_is_refused() -> None:
     Then: Each raises a TypeError saying where a dispatcher goes
     """
     # Arrange
-    events = Events()
+    events = kind()
     lint = Signal("lint", _Gather())
     refusal = r"^no dispatcher for '_Gather' events like 'lint'; give one in dispatchers=$"
 
@@ -334,4 +355,129 @@ def test_pattern_with_no_dispatcher_is_refused() -> None:
     with pytest.raises(TypeError, match=refusal):
         events.handle(lint)
     with pytest.raises(TypeError, match=refusal):
-        events.emit(lint)
+        await _emitted(events, lint)
+
+
+async def test_sync_and_async_functions_are_both_awaited() -> None:
+    """
+    AsyncEvents should await sync and async functions alike, one at a time in attach order.
+
+    Given: A sync, an async and a sync function attached to one event
+    When: The event is emitted
+    Then: Each ran with the payload in attach order, and each is listed as it was attached
+    """
+    # Arrange
+    events = AsyncEvents()
+    ran: list[tuple[str, _OrderPlaced]] = []
+    order = _OrderPlaced()
+
+    @events.handle(_PLACED)
+    def first(placed: _OrderPlaced) -> None:
+        ran.append(("first", placed))
+
+    @events.handle(_PLACED)
+    async def second(placed: _OrderPlaced) -> None:
+        await asyncio.sleep(0)
+        ran.append(("second", placed))
+
+    @events.handle(_PLACED)
+    def third(placed: _OrderPlaced) -> None:
+        ran.append(("third", placed))
+
+    # Act
+    result = await events.emit(_PLACED, order)
+
+    # Assert
+    assert ran == [("first", order), ("second", order), ("third", order)]
+    assert events.handlers(_PLACED) == (first, second, third)
+    assert result is None
+
+
+async def test_async_events_removes_what_was_attached() -> None:
+    """
+    AsyncEvents should detach a function by the function that was attached.
+
+    Given: A sync and an async function attached to a signal
+    When: Each is removed, then one that was never attached
+    Then: Nothing is listed, and emitting runs nothing
+    """
+    # Arrange
+    events = AsyncEvents()
+    ran: list[str] = []
+
+    @events.handle(_TICK)
+    def ticked() -> None:
+        ran.append("ticked")
+
+    @events.handle(_TICK)
+    async def counted() -> None:
+        await asyncio.sleep(0)
+        ran.append("counted")
+
+    def stranger() -> None: ...
+
+    # Act
+    for fn in (ticked, counted, stranger):
+        events.remove(_TICK, fn)
+    await events.emit(_TICK)
+
+    # Assert
+    assert events.handlers(_TICK) == ()
+    assert ran == []
+
+
+async def test_async_pubsub_failures_reach_on_failure_not_the_emitter() -> None:
+    """
+    On AsyncEvents, an async pub/sub function's error should go to on_failure.
+
+    Given: Two async functions on a signal, the first raising
+    When: The signal is emitted
+    Then: Both ran, on_failure got the event, function and error, and emit returned None
+    """
+    # Arrange
+    failures: list[tuple[Named, Callable[..., object], Exception]] = []
+    events = AsyncEvents(on_failure=lambda event, fn, error: failures.append((event, fn, error)))
+    ran: list[str] = []
+    error = RuntimeError("the audit store is down")
+
+    @events.handle(_TICK)
+    async def audit() -> None:
+        await asyncio.sleep(0)
+        ran.append("audit")
+        raise error
+
+    @events.handle(_TICK)
+    async def notify() -> None:
+        await asyncio.sleep(0)
+        ran.append("notify")
+
+    # Act
+    result = await events.emit(_TICK)
+
+    # Assert
+    assert ran == ["audit", "notify"]
+    assert failures == [(_TICK, audit, error)]
+    assert result is None
+
+
+async def test_async_request_returns_its_reply() -> None:
+    """
+    On AsyncEvents, a request should return its async responder's reply.
+
+    Given: A request with an async responder
+    When: It's emitted
+    Then: The reply comes back
+    """
+    # Arrange
+    events = AsyncEvents()
+
+    @events.handle(_PLACE)
+    async def price(order: _PlaceOrder) -> int:
+        await asyncio.sleep(0)
+        return 42
+
+    # Act
+    reply = await events.emit(_PLACE, _PlaceOrder())
+
+    # Assert
+    assert reply == 42

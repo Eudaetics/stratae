@@ -409,8 +409,9 @@ def test_the_package_exports_events_and_patterns() -> None:
     The package should export the names every user of events needs.
 
     Given: The stratae.messaging package
-    When: Its event and pattern names are read, and Events
-    Then: Each is the one stratae.messaging.event defines, and Events is the observer's
+    When: Its event and pattern names are read, and Events and AsyncEvents
+    Then: Each is the one stratae.messaging.event defines, and Events and AsyncEvents are the
+        observer's
     """
     # Arrange
     names = (
@@ -426,7 +427,8 @@ def test_the_package_exports_events_and_patterns() -> None:
     )
 
     # Act / Assert
-    assert sorted(stratae.messaging.__all__) == sorted((*names, "Events"))
+    assert sorted(stratae.messaging.__all__) == sorted((*names, "AsyncEvents", "Events"))
     for name in names:
         assert getattr(stratae.messaging, name) is getattr(event, name)
     assert stratae.messaging.Events is observer.Events
+    assert stratae.messaging.AsyncEvents is observer.AsyncEvents

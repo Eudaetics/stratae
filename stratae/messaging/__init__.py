@@ -9,7 +9,8 @@ pattern says. {py:mod}`stratae.messaging.event` holds the patterns: {py:class}`P
 <stratae.messaging.errors.MessagingError>`.
 
 {py:class}`Events <stratae.messaging.observer.Events>` attaches functions to events, and runs
-them synchronously when an event is emitted.
+them synchronously when an event is emitted. {py:class}`AsyncEvents
+<stratae.messaging.observer.AsyncEvents>` does the same in async code, awaiting them.
 """
 
 from stratae.messaging.event import (
@@ -23,9 +24,10 @@ from stratae.messaging.event import (
     pubsub,
     request,
 )
-from stratae.messaging.observer import Events
+from stratae.messaging.observer import AsyncEvents, Events
 
 __all__ = [
+    "AsyncEvents",
     "DeliveryMode",
     "Event",
     "Events",

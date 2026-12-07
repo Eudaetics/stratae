@@ -6,7 +6,7 @@ error. Pyright runs over this file in strict mode with `reportUnnecessaryTypeIgn
 a marked line that stops being an error fails the check. Every line also runs under pytest.
 
 Overloads: `pubsub` has 2, `request` has 2, `Handles` has 2, `AsyncHandles` has 4 and
-`Events.emit` has 2.
+`Events.emit` and `AsyncEvents.emit` have 2 each.
 
 This test suite verifies the following behaviors:
 
@@ -31,6 +31,8 @@ This test suite verifies the following behaviors:
   keeps one a coroutine function.
 - Events.emit returns what the event's pattern emits: None for pub/sub, the reply for a
   request, and takes only the event's payload.
+- AsyncEvents.emit awaits to what the event's pattern emits, whether its functions are sync or
+  async, and takes only the event's payload.
 """
 
 import asyncio
@@ -66,7 +68,7 @@ from stratae.messaging.event import (
     request,
 )
 from stratae.messaging.handling import AsyncHandles, Handles
-from stratae.messaging.observer import Events
+from stratae.messaging.observer import AsyncEvents, Events
 from stratae.messaging.registry import Registry
 
 
@@ -570,3 +572,41 @@ def test_emit_returns_what_the_pattern_emits() -> None:
     assert_type(reply, _Order)
     assert_type(count, int)
     events.emit(placed, _Invoice())  # pyright: ignore[reportArgumentType]
+
+
+async def test_async_emit_returns_what_the_pattern_emits() -> None:
+    """
+    AsyncEvents.emit should await to what the event's pattern emits, and take only its payload.
+
+    Given: A pub/sub event, a request with an async responder, a request signal with a sync one
+    When: Each is emitted, and the event with another payload
+    Then: Pub/sub gives None, each request its reply, and another payload is a type error
+    """
+    # Arrange
+    events = AsyncEvents()
+    placed = pubsub(_Order)
+    priced = request(_PlaceOrder, reply=_Order)
+    tick = request(name="tick", reply=int)
+
+    @events.handle(placed)
+    def notified(order: _Order) -> None: ...
+
+    @events.handle(priced)
+    async def answered(order: _PlaceOrder) -> _Order:
+        await asyncio.sleep(0)
+        return _Order()
+
+    @events.handle(tick)
+    def counted() -> int:
+        return 1
+
+    # Act
+    published = await events.emit(placed, _Order())
+    reply = await events.emit(priced, _PlaceOrder())
+    count = await events.emit(tick)
+
+    # Assert
+    assert_type(published, None)
+    assert_type(reply, _Order)
+    assert_type(count, int)
+    await events.emit(placed, _Invoice())  # pyright: ignore[reportArgumentType]
