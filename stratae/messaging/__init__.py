@@ -8,11 +8,15 @@ pattern says. {py:mod}`stratae.messaging.event` holds the patterns: {py:class}`P
 <stratae.messaging.event.Pattern>`. The errors raised here derive from {py:exc}`MessagingError
 <stratae.messaging.errors.MessagingError>`.
 
+{py:class}`EnvelopeFactory <stratae.messaging.envelope.EnvelopeFactory>` makes each message's
+{py:class}`Envelope <stratae.messaging.envelope.Envelope>`: its identity in a chain.
+
 {py:class}`Events <stratae.messaging.observer.Events>` attaches functions to events, and runs
 them synchronously when an event is emitted. {py:class}`AsyncEvents
 <stratae.messaging.observer.AsyncEvents>` does the same in async code, awaiting them.
 """
 
+from stratae.messaging.envelope import Envelope, EnvelopeFactory
 from stratae.messaging.event import (
     DeliveryMode,
     Event,
@@ -29,6 +33,8 @@ from stratae.messaging.observer import AsyncEvents, Events
 __all__ = [
     "AsyncEvents",
     "DeliveryMode",
+    "Envelope",
+    "EnvelopeFactory",
     "Event",
     "Events",
     "Immediate",
