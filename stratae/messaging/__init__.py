@@ -7,6 +7,9 @@ pattern says. {py:mod}`stratae.messaging.event` holds the patterns: {py:class}`P
 <stratae.messaging.event.Request>`, where one responder answers. Each meets {py:class}`Pattern
 <stratae.messaging.event.Pattern>`. The errors raised here derive from {py:exc}`MessagingError
 <stratae.messaging.errors.MessagingError>`.
+
+{py:class}`Events <stratae.messaging.observer.Events>` attaches functions to events, and runs
+them synchronously when an event is emitted.
 """
 
 from stratae.messaging.event import (
@@ -20,10 +23,12 @@ from stratae.messaging.event import (
     pubsub,
     request,
 )
+from stratae.messaging.observer import Events
 
 __all__ = [
     "DeliveryMode",
     "Event",
+    "Events",
     "Immediate",
     "PubSub",
     "Request",
