@@ -27,7 +27,7 @@ from types import NoneType
 import pytest
 
 import stratae.messaging
-from stratae.messaging import event
+from stratae.messaging import event, observer
 from stratae.messaging.event import (
     Event,
     Immediate,
@@ -409,8 +409,8 @@ def test_the_package_exports_events_and_patterns() -> None:
     The package should export the names every user of events needs.
 
     Given: The stratae.messaging package
-    When: Its event and pattern names are read
-    Then: Each is the one stratae.messaging.event defines
+    When: Its event and pattern names are read, and Events
+    Then: Each is the one stratae.messaging.event defines, and Events is the observer's
     """
     # Arrange
     names = (
@@ -426,6 +426,7 @@ def test_the_package_exports_events_and_patterns() -> None:
     )
 
     # Act / Assert
-    assert sorted(stratae.messaging.__all__) == sorted(names)
+    assert sorted(stratae.messaging.__all__) == sorted((*names, "Events"))
     for name in names:
         assert getattr(stratae.messaging, name) is getattr(event, name)
+    assert stratae.messaging.Events is observer.Events

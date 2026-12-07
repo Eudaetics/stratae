@@ -226,11 +226,16 @@ class Request[Reply = None]:
 
 
 class Named(Protocol):
-    """An event of any kind, with a name: what events and signals of every pattern meet."""
+    """An event of any kind: what events and signals of every pattern meet."""
 
     @property
     def name(self) -> str:
         """The event's name, which errors report."""
+        ...
+
+    @property
+    def pattern(self) -> Pattern[Any, Any]:
+        """How its attached functions' results combine."""
         ...
 
 

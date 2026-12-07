@@ -5,7 +5,8 @@ Each `assert_type` checks an exact type. Each `# pyright: ignore[rule]` marks an
 error. Pyright runs over this file in strict mode with `reportUnnecessaryTypeIgnoreComment`, so
 a marked line that stops being an error fails the check. Every line also runs under pytest.
 
-Overloads: `pubsub` has 2, `request` has 2, `Handles` has 2 and `AsyncHandles` has 4.
+Overloads: `pubsub` has 2, `request` has 2, `Handles` has 2, `AsyncHandles` has 4 and
+`Events.emit` has 2.
 
 This test suite verifies the following behaviors:
 
@@ -28,6 +29,8 @@ This test suite verifies the following behaviors:
 - Handles and AsyncHandles take a handler of the event's payload returning what its pattern
   takes, and return it typed by the event. Handles refuses an async function, and AsyncHandles
   keeps one a coroutine function.
+- Events.emit returns what the event's pattern emits: None for pub/sub, the reply for a
+  request, and takes only the event's payload.
 """
 
 import asyncio
@@ -63,6 +66,7 @@ from stratae.messaging.event import (
     request,
 )
 from stratae.messaging.handling import AsyncHandles, Handles
+from stratae.messaging.observer import Events
 from stratae.messaging.registry import Registry
 
 
@@ -529,3 +533,40 @@ async def test_decorated_function_keeps_its_type() -> None:
         ticked,
     )
     assert isinstance(await through_inject(_PlaceOrder()), _SpecialOrder)
+
+
+def test_emit_returns_what_the_pattern_emits() -> None:
+    """
+    Events.emit should be typed by what the event's pattern emits, and take only its payload.
+
+    Given: A pub/sub event, a request, a request signal, and their handlers
+    When: Each is emitted, and the event with another payload
+    Then: Pub/sub gives None, each request its reply, and another payload is a type error
+    """
+    # Arrange
+    events = Events()
+    placed = pubsub(_Order)
+    priced = request(_PlaceOrder, reply=_Order)
+    tick = request(name="tick", reply=int)
+
+    @events.handle(placed)
+    def notified(order: _Order) -> None: ...
+
+    @events.handle(priced)
+    def answered(order: _PlaceOrder) -> _Order:
+        return _Order()
+
+    @events.handle(tick)
+    def counted() -> int:
+        return 1
+
+    # Act
+    published = events.emit(placed, _Order())
+    reply = events.emit(priced, _PlaceOrder())
+    count = events.emit(tick)
+
+    # Assert
+    assert_type(published, None)
+    assert_type(reply, _Order)
+    assert_type(count, int)
+    events.emit(placed, _Invoice())  # pyright: ignore[reportArgumentType]
