@@ -1,90 +1,4 @@
-"""
-Events as values: what an operation is called, what it takes, and how its results combine.
-
-An {py:class}`Event` names an operation taking a payload. A {py:class}`Signal` names one taking
-nothing, which is not the same as taking `None`. Each holds a pattern. Make them with
-{py:func}`pubsub` and {py:func}`request`, which leave the payload out to make a signal. A name
-defaults to the payload type's name, so a signal must be named.
-
-An event is invariant in its payload, so it can't be widened to take another payload. It's
-covariant in its pattern, so a parameter taking any pattern of some result takes it. Events and
-signals are values: two built from the same parts are equal and hash alike.
-
-A pattern says what emitting an event returns, and what each attached function may return.
-It also says whether one receiver answers, and whether the event can only be handled in this
-process. {py:class}`PubSub` runs every attached function and returns nothing. {py:class}`Request`
-runs its one responder and returns the reply, which is `None` if none is given.
-
-A pattern also says how its events are delivered, by its {py:class}`DeliveryMode`.
-{py:class}`Immediate` events are delivered at once. {py:class}`Transactional` ones are delivered
-only after the emitter's transaction commits, so nothing reacts to work that rolled back. A
-request is always immediate. A pub/sub event is immediate unless made with another mode, which
-may be a user's own.
-
-Each pattern meets {py:class}`Pattern`. A pattern is a frozen value, so two built from the same
-parts are equal and hash alike. A new pattern is a frozen class of its own that meets
-{py:class}`Pattern`.
-
-Events and signals of every pattern meet {py:class}`Named`, so code that holds any kind of event
-types it as one.
-
-````{example} Patterns as values
-```{code-block} python
-from types import NoneType
-
-from stratae.messaging.event import PubSub, Request, Transactional
-
-class Order:
-    pass
-
-price = Request(reply=Order)
-archive = Request()
-
-print(price.emits is Order, price.answers)
-print(archive.emits is NoneType, archive == Request(reply=NoneType))
-print(PubSub().emits is NoneType, PubSub().answers, PubSub() == PubSub())
-print(PubSub().mode.label, PubSub(Transactional()).mode.label, price.mode.label)
-```
-```{output}
-True True
-True True
-True False True
-immediate transactional immediate
-```
-````
-
-````{example} Events and signals
-```{code-block} python
-from stratae.messaging.event import Event, PubSub, Request, Signal, pubsub, request
-
-class OrderPlaced:
-    pass
-
-class PlaceOrder:
-    pass
-
-class Order:
-    pass
-
-placed = pubsub(OrderPlaced)
-place = request(PlaceOrder, reply=Order)
-tick = pubsub(name="tick")
-
-print(placed.name, placed.pattern == PubSub(), isinstance(placed, Event))
-print(place.name, place.pattern == Request(reply=Order))
-print(tick.name, isinstance(tick, Signal))
-print(placed == pubsub(OrderPlaced))
-print(repr(tick))
-```
-```{output}
-OrderPlaced True True
-PlaceOrder True
-tick True
-True
-Signal('tick', PubSub(mode=Immediate()))
-```
-````
-"""
+"""Events as values: what an operation is called, what it takes, and how its results combine."""
 
 from dataclasses import dataclass
 from types import NoneType
@@ -121,11 +35,7 @@ class Transactional:
 
 
 class Pattern[Emits, Result](Protocol):
-    """
-    How the results of an event's attached functions combine: what a pattern value meets.
-
-    Typed by what emitting returns, and by what each attached function returns.
-    """
+    """How the results of an event's attached functions combine: what a pattern value meets."""
 
     @property
     def emits(self) -> type[Emits]:
@@ -148,7 +58,7 @@ class Pattern[Emits, Result](Protocol):
         ...
 
     def returned(self, result: Result, /) -> None:
-        """Take what an attached function returns. Only a type checker reads it."""
+        """Take what an attached function returns."""
         ...
 
 
@@ -160,11 +70,7 @@ class PubSub[Mode: DeliveryMode = Immediate]:
     """How its events are delivered: {py:class}`Immediate` if none is given."""
 
     def __init__(self, mode: Mode = Immediate()) -> None:
-        """
-        Make a pub/sub pattern.
-
-        :param mode: How its events are delivered: {py:class}`Immediate` if left out.
-        """
+        """Make a pub/sub pattern."""
         object.__setattr__(self, "mode", mode)
 
     @property
@@ -183,7 +89,7 @@ class PubSub[Mode: DeliveryMode = Immediate]:
         return False
 
     def returned(self, result: None, /) -> None:
-        """Take what an attached function returns: nothing. Only a type checker reads it."""
+        """Take what an attached function returns: nothing."""
 
 
 @dataclass(frozen=True, slots=True, init=False)
@@ -194,11 +100,7 @@ class Request[Reply = None]:
     """What the responder returns, which emitting returns: `NoneType` if none is given."""
 
     def __init__(self, reply: type[Reply] | None = None) -> None:
-        """
-        Make a request.
-
-        :param reply: What the responder returns: `None` if left out.
-        """
+        """Make a request."""
         object.__setattr__(self, "reply", NoneType if reply is None else reply)
 
     @property
@@ -222,7 +124,7 @@ class Request[Reply = None]:
         return Immediate()
 
     def returned(self, result: Reply, /) -> None:
-        """Take what the responder returns: the reply. Only a type checker reads it."""
+        """Take what the responder returns: the reply."""
 
 
 class Named(Protocol):
@@ -241,12 +143,7 @@ class Named(Protocol):
 
 @dataclass(frozen=True, slots=True, init=False, repr=False)
 class Event[Payload, Pat: Pattern[Any, Any]]:
-    """
-    An operation taking a payload: its name, its payload type, and its pattern.
-
-    Invariant in its payload, so it can't be widened to take another payload. Covariant in its
-    pattern, so a parameter taking any {py:class}`Pattern` of some result takes it.
-    """
+    """An operation taking a payload: its name, its payload type, and its pattern."""
 
     name: str
     """The event's name, which transports identify it by."""
@@ -256,19 +153,13 @@ class Event[Payload, Pat: Pattern[Any, Any]]:
     """How its attached functions' results combine."""
 
     def __init__(self, name: str, payload: type[Payload], pattern: Pat) -> None:
-        """
-        Make an event.
-
-        :param name: Its name, which transports identify it by.
-        :param payload: The type of its payload.
-        :param pattern: How its attached functions' results combine.
-        """
+        """Make an event."""
         object.__setattr__(self, "name", name)
         object.__setattr__(self, "payload", payload)
         object.__setattr__(self, "pattern", pattern)
 
     def takes(self, payload: Payload, /) -> None:
-        """Take a payload of this event. Only a type checker reads it."""
+        """Take a payload of this event."""
 
     def __repr__(self) -> str:
         """Show the event as the parts it was made from."""
@@ -277,11 +168,7 @@ class Event[Payload, Pat: Pattern[Any, Any]]:
 
 @dataclass(frozen=True, slots=True, init=False, repr=False)
 class Signal[Pat: Pattern[Any, Any]]:
-    """
-    An operation taking nothing: its name and its pattern.
-
-    Covariant in its pattern, as an {py:class}`Event` is.
-    """
+    """An operation taking nothing: its name and its pattern."""
 
     name: str
     """The signal's name, which transports identify it by."""
@@ -289,12 +176,7 @@ class Signal[Pat: Pattern[Any, Any]]:
     """How its attached functions' results combine."""
 
     def __init__(self, name: str, pattern: Pat) -> None:
-        """
-        Make a signal.
-
-        :param name: Its name, which transports identify it by.
-        :param pattern: How its attached functions' results combine.
-        """
+        """Make a signal."""
         object.__setattr__(self, "name", name)
         object.__setattr__(self, "pattern", pattern)
 
@@ -318,15 +200,7 @@ def pubsub[Payload, Mode: DeliveryMode = Immediate](
     name: str | None = None,
     mode: Mode = Immediate(),
 ) -> Event[Payload, PubSub[Mode]] | Signal[PubSub[Mode]]:
-    """
-    Make a pub/sub event, or a pub/sub signal if the payload is left out.
-
-    :param payload: The payload type. Leave it out for a signal.
-    :param name: The name: the payload type's name by default, and required for a signal.
-    :param mode: How its events are delivered: {py:class}`Immediate` if left out.
-    :returns: The event, or the signal.
-    :raises TypeError: If a signal has no name.
-    """
+    """Make a pub/sub event, or a pub/sub signal if the payload is left out."""
     return _made(payload, name, PubSub(mode))
 
 
@@ -345,15 +219,7 @@ def request[Payload, Reply = None](
     name: str | None = None,
     reply: type[Reply] | None = None,
 ) -> Event[Payload, Request[Reply]] | Signal[Request[Reply]]:
-    """
-    Make a request event, or a request signal if the payload is left out.
-
-    :param payload: The payload type. Leave it out for a signal.
-    :param name: The name: the payload type's name by default, and required for a signal.
-    :param reply: What the responder returns: `None` if left out.
-    :returns: The event, or the signal.
-    :raises TypeError: If a signal has no name.
-    """
+    """Make a request event, or a request signal if the payload is left out."""
     return _made(payload, name, Request(reply))
 
 

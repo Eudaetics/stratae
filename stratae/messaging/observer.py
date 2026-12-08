@@ -1,107 +1,4 @@
-"""
-Attach functions to events, and run them when an event is emitted.
-
-{py:class}`Events` runs its functions synchronously, in this process, while the event is
-emitted. {py:class}`AsyncEvents` is the same for async code: its `emit` is awaited, and it awaits
-sync and async functions alike, one at a time in the order they were attached.
-
-Nothing is stored and nothing is routed. `@events.handle(event)` attaches a function, typed by
-the event. `events.emit(event, payload)` runs every function attached to it, as its
-pattern says. Pub/sub runs each function and returns nothing. A request runs its one responder
-and returns the reply.
-
-An emit returns what the event's dispatcher returns. The pub/sub dispatcher reports its own
-failures: a function that raises never stops the rest, and its error goes to the dispatcher's
-`on_failure`, never to the emitter. To send failures elsewhere, give a
-{py:class}`FanOut <stratae.messaging.dispatch.FanOut>` of your own in `dispatchers=`. A
-responder's error does reach the emitter, which is waiting for its reply.
-
-Both deliver immediate events only, since they run functions at once. An event of any other
-delivery mode is refused when it's handled or emitted. An `async def` function is refused by
-`Events` when it's attached, since `Events` can't await it.
-
-````{example} Attaching and emitting
-```{code-block} python
-from stratae.messaging import Events, pubsub, request
-
-class OrderPlaced:
-    pass
-
-placed = pubsub(OrderPlaced)
-price = request(name="price", reply=int)
-events = Events()
-
-@events.handle(placed)
-def notify(order: OrderPlaced) -> None:
-    print("notified")
-
-@events.handle(price)
-def lookup() -> int:
-    return 42
-
-events.emit(placed, OrderPlaced())
-print(events.emit(price))
-```
-```{output}
-notified
-42
-```
-````
-
-````{example} Awaiting sync and async functions
-```{code-block} python
-import asyncio
-
-from stratae.messaging import AsyncEvents, pubsub
-
-saved = pubsub(name="saved")
-events = AsyncEvents()
-
-@events.handle(saved)
-def audit() -> None:
-    print("audited")
-
-@events.handle(saved)
-async def notify() -> None:
-    await asyncio.sleep(0)
-    print("notified")
-
-asyncio.run(events.emit(saved))
-```
-```{output}
-audited
-notified
-```
-````
-
-````{example} Sending failures elsewhere
-```{code-block} python
-from stratae.messaging import Events, PubSub, pubsub
-from stratae.messaging.dispatch import SYNC_DISPATCHERS, FanOut
-
-saved = pubsub(name="saved")
-
-def report(event, fn, error):
-    print(f"{fn.__name__} failed handling {event.name}: {error}")
-
-events = Events(dispatchers={**SYNC_DISPATCHERS, PubSub: FanOut(report)})
-
-@events.handle(saved)
-def audit() -> None:
-    raise RuntimeError("the audit store is down")
-
-@events.handle(saved)
-def log() -> None:
-    print("logged")
-
-events.emit(saved)
-```
-```{output}
-audit failed handling saved: the audit store is down
-logged
-```
-````
-"""
+"""Attach functions to events, and run them when an event is emitted."""
 
 from collections.abc import Awaitable, Callable, Mapping
 from functools import partial
@@ -123,44 +20,23 @@ _NO_PAYLOAD = object()
 
 
 class BaseEvents[Result, D]:
-    """
-    What {py:class}`Events` and {py:class}`AsyncEvents` share.
-
-    It's typed by what each attached call returns, and by the kind of dispatcher.
-    """
+    """What {py:class}`Events` and {py:class}`AsyncEvents` share."""
 
     __slots__ = ("_dispatchers", "_registry")
 
     _default_dispatchers: Mapping[type, D]
 
     def __init__(self, *, dispatchers: Mapping[type, D] | None = None) -> None:
-        """
-        Make an empty set of attachments.
-
-        :param dispatchers: The dispatcher for each pattern type, replacing the built-in ones
-            whole. Extend them with `{**SYNC_DISPATCHERS, Gather: gather}`, or send pub/sub
-            failures elsewhere with `{**SYNC_DISPATCHERS, PubSub: FanOut(report)}`. On
-            {py:class}`AsyncEvents`, extend `ASYNC_DISPATCHERS` with `AsyncFanOut`.
-        """
+        """Make an empty set of attachments."""
         self._dispatchers = self._default_dispatchers if dispatchers is None else dispatchers
         self._registry = Registry[Callable[..., object], Callable[..., Result]]()
 
     def remove(self, event: Named, fn: Callable[..., object], /) -> None:
-        """
-        Detach the function from the event, doing nothing if it isn't attached.
-
-        :param event: The event.
-        :param fn: The function, as it was attached.
-        """
+        """Detach the function from the event, doing nothing if it isn't attached."""
         self._registry.unregister(event, fn)
 
     def handlers(self, event: Named, /) -> tuple[Callable[..., object], ...]:
-        """
-        Return the functions attached to the event.
-
-        :param event: The event.
-        :returns: The functions as they were attached, in that order.
-        """
+        """Return the functions attached to the event."""
         return tuple(self._registry.calls(event))
 
     def _dispatcher(self, event: Named, /) -> D:
@@ -188,14 +64,7 @@ class Events(BaseEvents[object, Dispatcher]):
     _default_dispatchers = SYNC_DISPATCHERS
 
     def handle[E: Named](self, event: E, /) -> Handles[E]:
-        """
-        Return a decorator that attaches a function to the event.
-
-        :param event: The event.
-        :returns: The decorator, typed by the event.
-        :raises TypeError: If the event isn't immediate, or there's no dispatcher for its
-            pattern.
-        """
+        """Return a decorator that attaches a function to the event."""
         self._dispatcher(event)
         return Handles(event, partial(self._attach, event))
 
@@ -206,16 +75,7 @@ class Events(BaseEvents[object, Dispatcher]):
     @overload
     def emit[Result](self, event: Signal[Pattern[Result, Any]], /) -> Result: ...
     def emit(self, event: Named, payload: object = _NO_PAYLOAD, /) -> object:
-        """
-        Run every function attached to the event, as its pattern says.
-
-        :param event: The event.
-        :param payload: Its payload. A signal takes none.
-        :returns: What the pattern says emitting returns: nothing for pub/sub, the reply for a
-            request.
-        :raises TypeError: If the event isn't immediate, or there's no dispatcher for its
-            pattern.
-        """
+        """Run every function attached to the event, as its pattern says."""
         dispatch = self._dispatcher(event)
         return dispatch(event, self._calls(event, payload))
 
@@ -234,14 +94,7 @@ class AsyncEvents(BaseEvents[Awaitable[object], AsyncDispatcher]):
     _default_dispatchers = ASYNC_DISPATCHERS
 
     def handle[E: Named](self, event: E, /) -> AsyncHandles[E]:
-        """
-        Return a decorator that attaches a sync or async function to the event.
-
-        :param event: The event.
-        :returns: The decorator, typed by the event.
-        :raises TypeError: If the event isn't immediate, or there's no dispatcher for its
-            pattern.
-        """
+        """Return a decorator that attaches a sync or async function to the event."""
         self._dispatcher(event)
         return AsyncHandles(event, partial(self._attach, event))
 
@@ -252,16 +105,7 @@ class AsyncEvents(BaseEvents[Awaitable[object], AsyncDispatcher]):
     @overload
     async def emit[Result](self, event: Signal[Pattern[Result, Any]], /) -> Result: ...
     async def emit(self, event: Named, payload: object = _NO_PAYLOAD, /) -> object:
-        """
-        Await every function attached to the event, as its pattern says.
-
-        :param event: The event.
-        :param payload: Its payload. A signal takes none.
-        :returns: What the pattern says emitting returns: nothing for pub/sub, the reply for a
-            request.
-        :raises TypeError: If the event isn't immediate, or there's no dispatcher for its
-            pattern.
-        """
+        """Await every function attached to the event, as its pattern says."""
         dispatch = self._dispatcher(event)
         return await dispatch(event, self._calls(event, payload))
 
