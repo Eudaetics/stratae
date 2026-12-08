@@ -5,24 +5,24 @@ Each `assert_type` checks an exact type. Each `# pyright: ignore[rule]` marks an
 error. Pyright runs over this file in strict mode with `reportUnnecessaryTypeIgnoreComment`, so
 a marked line that stops being an error fails the check. Every line also runs under pytest.
 
-Overloads: `pubsub` has 2, `request` has 2, `Handles` has 2, `AsyncHandles` has 4 and
-`Events.emit` and `AsyncEvents.emit` have 2 each.
+Overloads: `AsyncHandles` has 2. `pubsub`, `request`, `Handles`, `Events.emit` and
+`AsyncEvents.emit` have none.
 
 This test suite verifies the following behaviors:
 
-- pubsub and request give an Event typed by its payload and pattern, or a Signal when the
-  payload is left out, and a request's pattern is typed by its reply.
+- pubsub and request give an Event typed by its payload and pattern, and a request's pattern is
+  typed by its reply.
+- pubsub and request need a payload.
 - Each pattern meets Pattern of what it emits and takes, and no other.
-- An event or signal is made only with a pattern.
+- An event is made only with a pattern.
 - A request isn't taken where pub/sub is, nor a request of another reply, even a subtype of
   it: a request is invariant in its reply.
-- An event and a signal never stand in for each other.
 - An event is invariant in its payload: it can't be widened, or given another payload.
 - pubsub's events are typed by their delivery mode, a user's own included, and a value that
   isn't a mode is refused, as is a mode on a request.
 - A parameter taking any delivery mode takes each, and one taking Transactional refuses
   Immediate.
-- Events and signals are Named, so a registry holds both, and a registry gives a read-only map
+- Events are Named, so a registry holds every kind, and a registry gives a read-only map
   typed by its key and call, and lists its events as Named.
 - Each built-in dispatcher meets its protocol, a fan-out returns None, and a respond returns
   its call's reply.
@@ -62,7 +62,6 @@ from stratae.messaging.event import (
     Pattern,
     PubSub,
     Request,
-    Signal,
     Transactional,
     pubsub,
     request,
@@ -86,6 +85,10 @@ class _Invoice:
 
 class _PlaceOrder:
     """A request's payload."""
+
+
+class _Tick:
+    """An empty payload."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,11 +127,6 @@ def _takes_order_request[Payload](
     return event
 
 
-def _takes_signal(signal: Signal[PubSub], /) -> Signal[PubSub]:
-    """Take a pub/sub signal."""
-    return signal
-
-
 def _emit[Payload](event: Event[Payload, PubSub], payload: Payload, /) -> Payload:
     """Take an event and a payload of it, as an emit would."""
     return payload
@@ -136,7 +134,7 @@ def _emit[Payload](event: Event[Payload, PubSub], payload: Payload, /) -> Payloa
 
 def test_factories_are_typed() -> None:
     """
-    Pubsub and request should give an event or signal typed by its payload and pattern.
+    Pubsub and request should give an event typed by its payload and pattern.
 
     Given: Each form of pubsub and request
     When: Each is called
@@ -144,14 +142,26 @@ def test_factories_are_typed() -> None:
     """
     # Act / Assert
     assert_type(pubsub(_Order), Event[_Order, PubSub])
-    assert_type(pubsub(name="tick"), Signal[PubSub])
     assert_type(request(_PlaceOrder, reply=_Order), Event[_PlaceOrder, Request[_Order]])
     assert_type(request(_PlaceOrder), Event[_PlaceOrder, Request[None]])
-    assert_type(request(name="ping", reply=_Order), Signal[Request[_Order]])
-    assert_type(request(name="flush"), Signal[Request[None]])
     assert_type(Request(), Request[None])
     assert_type(Request(None), Request[None])
     assert_type(Request(_Order), Request[_Order])
+
+
+def test_a_payload_is_required() -> None:
+    """
+    Pubsub and request should refuse to make an event without a payload type.
+
+    Given: pubsub and request
+    When: Each is called with only a name
+    Then: Pyright refuses each, and Python raises TypeError
+    """
+    # Act / Assert
+    with pytest.raises(TypeError):
+        pubsub(name="tick")  # pyright: ignore[reportCallIssue]
+    with pytest.raises(TypeError):
+        request(name="ping")  # pyright: ignore[reportCallIssue]
 
 
 def test_patterns_meet_only_their_protocol() -> None:
@@ -179,17 +189,15 @@ def test_patterns_meet_only_their_protocol() -> None:
 
 def test_an_event_needs_a_pattern() -> None:
     """
-    An event or signal made with a value that isn't a pattern should be a type error.
+    An event made with a value that isn't a pattern should be a type error.
 
     Given: A string where a pattern goes
-    When: An Event and a Signal are made with it
-    Then: Pyright refuses both, and each made with a pattern is taken
+    When: An Event is made with it
+    Then: Pyright refuses it, and one made with a pattern is taken
     """
     # Act / Assert
     assert Event("placed", _Order, PubSub()).pattern == PubSub()
-    assert Signal("tick", Request()).pattern == Request()
     assert isinstance(Event("placed", _Order, "pubsub"), Event)  # pyright: ignore[reportArgumentType]
-    assert isinstance(Signal("tick", "pubsub"), Signal)  # pyright: ignore[reportArgumentType]
 
 
 def test_request_where_pubsub_is_taken_is_refused() -> None:
@@ -228,24 +236,6 @@ def test_request_of_another_reply_is_refused() -> None:
     assert _takes_order_request(special) is special  # pyright: ignore[reportArgumentType]
 
 
-def test_events_and_signals_stay_apart() -> None:
-    """
-    An event and a signal should never stand in for each other.
-
-    Given: Functions taking a pub/sub event and a pub/sub signal
-    When: Each is given the other kind
-    Then: Both are refused
-    """
-    # Arrange
-    placed = pubsub(_Order)
-    tick = pubsub(name="tick")
-
-    # Act / Assert
-    assert _takes_signal(tick) is tick
-    assert _takes_signal(placed) is placed  # pyright: ignore[reportArgumentType]
-    assert _takes_pubsub(tick) is tick  # pyright: ignore[reportArgumentType]
-
-
 def test_an_event_is_invariant_in_its_payload() -> None:
     """
     An event should not be widened, nor given a payload of another type.
@@ -270,13 +260,12 @@ def test_transactional_pubsub_types_its_event() -> None:
     Pubsub should type its event by the delivery mode it's given.
 
     Given: pubsub with no mode, and with Transactional
-    When: Each is called, with and without a payload
-    Then: Each event and signal is typed by its mode
+    When: Each is called
+    Then: Each event is typed by its mode
     """
     # Act / Assert
     assert_type(pubsub(_Order), Event[_Order, PubSub[Immediate]])
     assert_type(pubsub(_Order, mode=Transactional()), Event[_Order, PubSub[Transactional]])
-    assert_type(pubsub(name="tick", mode=Transactional()), Signal[PubSub[Transactional]])
     assert_type(PubSub(), PubSub[Immediate])
     assert_type(Request().mode, Immediate)
 
@@ -286,15 +275,14 @@ def test_a_users_own_mode_is_a_mode() -> None:
     A user's own delivery mode should type its event as the built-in modes do.
 
     Given: A user's own mode
-    When: pubsub is called with it, with and without a payload
-    Then: The event and signal are typed by it, and a parameter taking any mode takes it
+    When: pubsub is called with it
+    Then: The event is typed by it, and a parameter taking any mode takes it
     """
     # Arrange
     scheduled = pubsub(_Order, mode=_Scheduled())
 
     # Act / Assert
     assert_type(scheduled, Event[_Order, PubSub[_Scheduled]])
-    assert_type(pubsub(name="tick", mode=_Scheduled()), Signal[PubSub[_Scheduled]])
     assert _takes_any_mode(scheduled) is scheduled
 
 
@@ -331,18 +319,18 @@ def test_only_modes_are_modes() -> None:
         request(_PlaceOrder, mode=Transactional())  # pyright: ignore[reportCallIssue]
 
 
-def test_events_and_signals_are_named() -> None:
+def test_events_are_named() -> None:
     """
-    Events and signals should meet Named, and a registry should be typed by its key and call.
+    Events should meet Named, and a registry should be typed by its key and call.
 
-    Given: A pub/sub event, a request signal, and a registry of str keys and int calls
+    Given: A pub/sub event, a request event, and a registry of str keys and int calls
     When: Each is assigned to Named, and the registry is given each kind and read
     Then: Both are taken, its calls are a typed read-only map, its events are Named, and a
         wrong key or call is refused
     """
     # Arrange
     placed: Named = pubsub(_Order)
-    ping: Named = request(name="ping", reply=_Order)
+    ping: Named = request(_Tick, name="ping", reply=_Order)
     registry = Registry[str, int]()
 
     # Act
@@ -356,7 +344,7 @@ def test_events_and_signals_are_named() -> None:
     assert_type(registry.events(), tuple[Named, ...])
     assert registry.calls(placed) == {"count": 1, 3: 3, "total": "four"}
     assert registry.calls(ping) == {"count": 2}
-    unregistered = registry.calls(pubsub(name="other"))
+    unregistered = registry.calls(pubsub(_Tick, name="other"))
     with pytest.raises(TypeError):
         unregistered["count"] = 5  # pyright: ignore[reportIndexIssue]
 
@@ -432,43 +420,36 @@ def test_pubsub_handler_returning_a_value_is_a_type_error() -> None:
     """
     A pub/sub handler should return nothing.
 
-    Given: A pub/sub event and a signal
+    Given: A pub/sub event
     When: Each decorator is given a handler returning an int
     Then: Pyright refuses each
     """
     # Arrange
     placed = pubsub(_Order)
-    tick = pubsub(name="tick")
     registered: list[Callable[..., object]] = []
 
     def counted(order: _Order, /) -> int:
         return 1
 
-    def ticked() -> int:
-        return 1
-
     # Act
     Handles(placed, registered.append)(counted)  # pyright: ignore[reportArgumentType]
-    Handles(tick, registered.append)(ticked)  # pyright: ignore[reportArgumentType]
     AsyncHandles(placed, registered.append)(counted)  # pyright: ignore[reportCallIssue, reportArgumentType]
-    AsyncHandles(tick, registered.append)(ticked)  # pyright: ignore[reportCallIssue, reportArgumentType]
 
     # Assert
-    assert len(registered) == 4
+    assert len(registered) == 2
 
 
 def test_async_function_on_handling_is_a_type_error() -> None:
     """
     Handles should refuse an async function, which a sync caller can't await.
 
-    Given: A pub/sub event, a request and a signal
+    Given: A pub/sub event and a request
     When: Handles is given an async function for each
     Then: Pyright refuses each
     """
     # Arrange
     placed = pubsub(_Order)
     priced = request(_PlaceOrder, reply=_Order)
-    tick = pubsub(name="tick")
     registered: list[Callable[..., object]] = []
 
     async def notified(order: _Order, /) -> None:
@@ -478,29 +459,24 @@ def test_async_function_on_handling_is_a_type_error() -> None:
         await asyncio.sleep(0)
         return _Order()
 
-    async def ticked() -> None:
-        await asyncio.sleep(0)
-
     # Act
     Handles(placed, registered.append)(notified)  # pyright: ignore[reportArgumentType]
     Handles(priced, registered.append)(answered)  # pyright: ignore[reportArgumentType]
-    Handles(tick, registered.append)(ticked)  # pyright: ignore[reportArgumentType]
 
     # Assert
-    assert len(registered) == 3
+    assert len(registered) == 2
 
 
 async def test_decorated_function_keeps_its_type() -> None:
     """
     A handler should come back typed by its event, and stay a coroutine function if async.
 
-    Given: Sync, async and injected async handlers of a request, and a handler of a signal
+    Given: Sync, async and injected async handlers of a request
     When: Each is given to its decorator
     Then: Each is the same object, typed by the event's payload and reply
     """
     # Arrange
     priced = request(_PlaceOrder, reply=_Order)
-    tick = pubsub(name="tick")
     registered: list[Callable[..., object]] = []
 
     def answered(order: _PlaceOrder, /) -> _SpecialOrder:
@@ -515,30 +491,19 @@ async def test_decorated_function_keeps_its_type() -> None:
         await asyncio.sleep(0)
         return _SpecialOrder()
 
-    def ticked() -> None:
-        return None
-
     # Act
     sync = Handles(priced, registered.append)(answered)
     async_ = AsyncHandles(priced, registered.append)(awaited)
     plain = AsyncHandles(priced, registered.append)(answered)
     through_inject = AsyncHandles(priced, registered.append)(injected)
-    signal = Handles(tick, registered.append)(ticked)
 
     # Assert
     assert_type(sync, Callable[[_PlaceOrder], _Order])
     assert_type(async_, Callable[[_PlaceOrder], Coroutine[Any, Any, _Order]])
     assert_type(plain, Callable[[_PlaceOrder], _Order])
     assert_type(through_inject, Callable[[_PlaceOrder], Coroutine[Any, Any, _Order]])
-    assert_type(signal, Callable[[], None])
-    assert registered == [answered, awaited, answered, injected, ticked]
-    assert (sync, async_, plain, through_inject, signal) == (
-        answered,
-        awaited,
-        answered,
-        injected,
-        ticked,
-    )
+    assert registered == [answered, awaited, answered, injected]
+    assert (sync, async_, plain, through_inject) == (answered, awaited, answered, injected)
     assert isinstance(await through_inject(_PlaceOrder()), _SpecialOrder)
 
 
@@ -546,7 +511,7 @@ def test_emit_returns_what_the_pattern_emits() -> None:
     """
     Events.emit should be typed by what the event's pattern emits, and take only its payload.
 
-    Given: A pub/sub event, a request, a request signal, and their handlers
+    Given: A pub/sub event, a request, a request of an empty payload, and their handlers
     When: Each is emitted, and the event with another payload
     Then: Pub/sub gives None, each request its reply, and another payload is a type error
     """
@@ -554,7 +519,7 @@ def test_emit_returns_what_the_pattern_emits() -> None:
     events = Events()
     placed = pubsub(_Order)
     priced = request(_PlaceOrder, reply=_Order)
-    tick = request(name="tick", reply=int)
+    tick = request(_Tick, reply=int)
 
     @events.handle(placed)
     def notified(order: _Order) -> None: ...
@@ -564,13 +529,13 @@ def test_emit_returns_what_the_pattern_emits() -> None:
         return _Order()
 
     @events.handle(tick)
-    def counted() -> int:
+    def counted(_tick: _Tick) -> int:
         return 1
 
     # Act
     published = events.emit(placed, _Order())
     reply = events.emit(priced, _PlaceOrder())
-    count = events.emit(tick)
+    count = events.emit(tick, _Tick())
 
     # Assert
     assert_type(published, None)
@@ -583,7 +548,8 @@ async def test_async_emit_returns_what_the_pattern_emits() -> None:
     """
     AsyncEvents.emit should await to what the event's pattern emits, and take only its payload.
 
-    Given: A pub/sub event, a request with an async responder, a request signal with a sync one
+    Given: A pub/sub event, a request with an async responder, and a request of an empty
+        payload with a sync one
     When: Each is emitted, and the event with another payload
     Then: Pub/sub gives None, each request its reply, and another payload is a type error
     """
@@ -591,7 +557,7 @@ async def test_async_emit_returns_what_the_pattern_emits() -> None:
     events = AsyncEvents()
     placed = pubsub(_Order)
     priced = request(_PlaceOrder, reply=_Order)
-    tick = request(name="tick", reply=int)
+    tick = request(_Tick, reply=int)
 
     @events.handle(placed)
     def notified(order: _Order) -> None: ...
@@ -602,13 +568,13 @@ async def test_async_emit_returns_what_the_pattern_emits() -> None:
         return _Order()
 
     @events.handle(tick)
-    def counted() -> int:
+    def counted(_tick: _Tick) -> int:
         return 1
 
     # Act
     published = await events.emit(placed, _Order())
     reply = await events.emit(priced, _PlaceOrder())
-    count = await events.emit(tick)
+    count = await events.emit(tick, _Tick())
 
     # Assert
     assert_type(published, None)

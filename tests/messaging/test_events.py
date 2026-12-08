@@ -8,7 +8,8 @@ This test suite verifies the following behaviors:
 - The same function attached twice to one event is refused by the registry, on Events and on
   AsyncEvents.
 - An async def function is refused when it's attached.
-- A signal's functions are called with nothing, and an event's with its payload.
+- An event of an empty payload type is named after it, and its functions are given the payload
+  emitted.
 - Every pub/sub function runs; each error goes where the pub/sub dispatcher sends it, never to
   the emitter, and emit returns None.
 - A request returns its responder's reply, and a responder's error reaches the emitter.
@@ -40,7 +41,7 @@ from stratae.messaging import (
 )
 from stratae.messaging.dispatch import ASYNC_DISPATCHERS, SYNC_DISPATCHERS, AsyncFanOut, FanOut
 from stratae.messaging.errors import DuplicateError
-from stratae.messaging.event import Named, Pattern, Signal
+from stratae.messaging.event import Event, Named, Pattern
 
 
 class _OrderPlaced:
@@ -51,9 +52,17 @@ class _PlaceOrder:
     """A request's payload."""
 
 
+class _Tick:
+    """An empty payload."""
+
+
+class _Lint:
+    """Another empty payload."""
+
+
 _PLACED = pubsub(_OrderPlaced)
 _PLACE = request(_PlaceOrder, reply=int)
-_TICK = pubsub(name="tick")
+_TICK = pubsub(_Tick)
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,11 +92,13 @@ class _Gather:
 _KINDS = pytest.mark.parametrize("kind", [Events, AsyncEvents])
 
 
-async def _emitted(events: Events | AsyncEvents, signal: Signal[Pattern[Any, Any]], /) -> object:
-    """Emit the signal, awaiting it on AsyncEvents."""
+async def _emitted[Payload](
+    events: Events | AsyncEvents, event: Event[Payload, Pattern[Any, Any]], payload: Payload, /
+) -> object:
+    """Emit the event, awaiting it on AsyncEvents."""
     if isinstance(events, AsyncEvents):
-        return await events.emit(signal)
-    return events.emit(signal)
+        return await events.emit(event, payload)
+    return events.emit(event, payload)
 
 
 def test_attach_list_remove() -> None:
@@ -170,27 +181,29 @@ def test_async_function_is_refused() -> None:
     assert events.handlers(_PLACE) == ()
 
 
-def test_signal_functions_take_nothing() -> None:
+def test_an_empty_payload_is_an_event() -> None:
     """
-    A signal's functions should be called with nothing.
+    An event of an empty payload type should be named after it, and give its functions the payload.
 
-    Given: A function attached to a signal
-    When: The signal is emitted
-    Then: The function ran
+    Given: A function attached to an event of the empty payload type _Tick
+    When: A _Tick is emitted
+    Then: The event is named "_Tick", and the function was given that _Tick
     """
     # Arrange
     events = Events()
-    ran: list[str] = []
+    given: list[_Tick] = []
+    tick = _Tick()
 
     @events.handle(_TICK)
-    def ticked() -> None:
-        ran.append("ticked")
+    def ticked(payload: _Tick) -> None:
+        given.append(payload)
 
     # Act
-    events.emit(_TICK)
+    events.emit(_TICK, tick)
 
     # Assert
-    assert ran == ["ticked"]
+    assert _TICK.name == "_Tick"
+    assert given == [tick]
 
 
 def test_failures_go_where_the_pubsub_dispatcher_says() -> None:
@@ -242,7 +255,7 @@ def test_request_returns_its_reply() -> None:
     """
     # Arrange
     events = Events()
-    failing = request(name="failing", reply=int)
+    failing = request(_Lint, name="failing", reply=int)
     error = LookupError("no such order")
 
     @events.handle(_PLACE)
@@ -250,13 +263,13 @@ def test_request_returns_its_reply() -> None:
         return 42
 
     @events.handle(failing)
-    def refuse() -> int:
+    def refuse(_lint: _Lint) -> int:
         raise error
 
     # Act
     reply = events.emit(_PLACE, _PlaceOrder())
     with pytest.raises(LookupError) as caught:
-        events.emit(failing)
+        events.emit(failing, _Lint())
 
     # Assert
     assert reply == 42
@@ -274,7 +287,7 @@ async def test_transactional_event_is_refused(kind: type[Events | AsyncEvents]) 
     """
     # Arrange
     events = kind()
-    stored = pubsub(name="orders.placed", mode=Transactional())
+    stored = pubsub(_OrderPlaced, name="orders.placed", mode=Transactional())
     refusal = (
         r"^Events and AsyncEvents deliver immediate events only, "
         r"and 'orders\.placed' is transactional$"
@@ -284,7 +297,7 @@ async def test_transactional_event_is_refused(kind: type[Events | AsyncEvents]) 
     with pytest.raises(TypeError, match=refusal):
         events.handle(stored)
     with pytest.raises(TypeError, match=refusal):
-        await _emitted(events, stored)
+        await _emitted(events, stored, _OrderPlaced())
 
 
 @_KINDS
@@ -292,20 +305,20 @@ async def test_pattern_with_no_dispatcher_is_refused(kind: type[Events | AsyncEv
     """
     A pattern with no dispatcher should be refused when it's handled and when it's emitted.
 
-    Given: A signal of a pattern the default dispatchers don't hold
+    Given: An event of a pattern the default dispatchers don't hold
     When: It's handled, then emitted
     Then: Each raises a TypeError saying where a dispatcher goes
     """
     # Arrange
     events = kind()
-    lint = Signal("lint", _Gather())
+    lint = Event("lint", _Lint, _Gather())
     refusal = r"^no dispatcher for '_Gather' events like 'lint'; give one in dispatchers=$"
 
     # Act / Assert
     with pytest.raises(TypeError, match=refusal):
         events.handle(lint)
     with pytest.raises(TypeError, match=refusal):
-        await _emitted(events, lint)
+        await _emitted(events, lint, _Lint())
 
 
 async def test_sync_and_async_functions_are_both_awaited() -> None:
@@ -347,7 +360,7 @@ async def test_async_events_removes_what_was_attached() -> None:
     """
     AsyncEvents should detach a function by the function that was attached.
 
-    Given: A sync and an async function attached to a signal
+    Given: A sync and an async function attached to an event of an empty payload
     When: Each is removed, then one that was never attached
     Then: Nothing is listed, and emitting runs nothing
     """
@@ -356,20 +369,20 @@ async def test_async_events_removes_what_was_attached() -> None:
     ran: list[str] = []
 
     @events.handle(_TICK)
-    def ticked() -> None:
+    def ticked(_tick: _Tick) -> None:
         ran.append("ticked")
 
     @events.handle(_TICK)
-    async def counted() -> None:
+    async def counted(_tick: _Tick) -> None:
         await asyncio.sleep(0)
         ran.append("counted")
 
-    def stranger() -> None: ...
+    def stranger(_tick: _Tick) -> None: ...
 
     # Act
     for fn in (ticked, counted, stranger):
         events.remove(_TICK, fn)
-    await events.emit(_TICK)
+    await events.emit(_TICK, _Tick())
 
     # Assert
     assert events.handlers(_TICK) == ()
@@ -381,8 +394,8 @@ async def test_async_failures_go_where_the_pubsub_dispatcher_says() -> None:
     On AsyncEvents, an async pub/sub function's error should go where the dispatcher sends it.
 
     Given: AsyncEvents whose pub/sub dispatcher is an AsyncFanOut that records, and two async
-        functions on a signal, the first raising
-    When: The signal is emitted
+        functions on an event of an empty payload, the first raising
+    When: The event is emitted
     Then: Both ran, the AsyncFanOut's on_failure got the event, function and error, and emit
         returned None
     """
@@ -397,18 +410,18 @@ async def test_async_failures_go_where_the_pubsub_dispatcher_says() -> None:
     error = RuntimeError("the audit store is down")
 
     @events.handle(_TICK)
-    async def audit() -> None:
+    async def audit(_tick: _Tick) -> None:
         await asyncio.sleep(0)
         ran.append("audit")
         raise error
 
     @events.handle(_TICK)
-    async def notify() -> None:
+    async def notify(_tick: _Tick) -> None:
         await asyncio.sleep(0)
         ran.append("notify")
 
     # Act
-    result = await events.emit(_TICK)
+    result = await events.emit(_TICK, _Tick())
 
     # Assert
     assert ran == ["audit", "notify"]

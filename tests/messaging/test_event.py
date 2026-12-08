@@ -1,5 +1,5 @@
 """
-Unit tests for patterns, events and signals.
+Unit tests for patterns and events.
 
 This test suite verifies the following behaviors:
 
@@ -9,15 +9,14 @@ This test suite verifies the following behaviors:
 - Patterns are equal and hash alike when built from the same parts.
 - Patterns are frozen.
 - pubsub and request make an event of a payload, named after it unless given a name.
-- pubsub and request make a signal when the payload is left out, and refuse one with no name.
 - request takes a reply, replying None without one.
-- Events and signals are equal and hash alike when built from the same parts, and frozen.
-- Events and signals print as the parts they were made from.
+- Events are equal and hash alike when built from the same parts, and frozen.
+- Events print as the parts they were made from.
 - takes takes a payload of the event.
 - Immediate and Transactional are delivery modes, labelled by name, and frozen values.
 - PubSub is immediate unless given a mode, which may be a user's own, and a request is always
   immediate.
-- pubsub makes an event or signal of the mode it's given.
+- pubsub makes an event of the mode it's given.
 - The package exports the event and pattern names.
 """
 
@@ -33,7 +32,6 @@ from stratae.messaging.event import (
     Immediate,
     PubSub,
     Request,
-    Signal,
     Transactional,
     pubsub,
     request,
@@ -200,43 +198,6 @@ def test_request_makes_an_event_with_or_without_a_reply() -> None:
     assert renamed == Event("orders.price", _OrderPlaced, Request(reply=_Order))
 
 
-def test_leaving_out_the_payload_makes_a_signal() -> None:
-    """
-    Pubsub and request without a payload should make a signal of the given name.
-
-    Given: No payload, and a name
-    When: pubsub and request are called with the name, and request with a reply too
-    Then: Each is a Signal of that name and pattern
-    """
-    # Act
-    tick = pubsub(name="tick")
-    archive = request(name="archive")
-    ping = request(name="ping", reply=_Order)
-
-    # Assert
-    assert tick == Signal("tick", PubSub())
-    assert archive == Signal("archive", Request())
-    assert ping == Signal("ping", Request(reply=_Order))
-
-
-def test_signal_needs_a_name() -> None:
-    """
-    A signal made with no name should be refused, as it has no payload to be named after.
-
-    Given: pubsub and request
-    When: Each is called with neither a payload nor a name
-    Then: TypeError is raised, asking for a name
-    """
-    # Arrange
-    refusal = "a signal has no payload to be named after; give it a name="
-
-    # Act / Assert
-    with pytest.raises(TypeError, match=refusal):
-        pubsub()  # pyright: ignore[reportCallIssue]
-    with pytest.raises(TypeError, match=refusal):
-        request()  # pyright: ignore[reportCallIssue]
-
-
 def test_events_compare_by_name_payload_and_pattern() -> None:
     """
     Events built from the same name, payload and pattern should be equal and hash alike.
@@ -256,59 +217,35 @@ def test_events_compare_by_name_payload_and_pattern() -> None:
     assert placed != request(_OrderPlaced)
 
 
-def test_signals_compare_by_name_and_pattern() -> None:
+def test_events_are_frozen() -> None:
     """
-    Signals built from the same name and pattern should be equal and hash alike.
+    An event's fields should not change once made.
 
-    Given: Two signals from the same parts, and signals differing in one part each
-    When: They're compared and hashed
-    Then: Same parts are equal and hash alike, and any different part isn't equal
-    """
-    # Arrange
-    tick, other_tick = pubsub(name="tick"), pubsub(name="tick")
-
-    # Act / Assert
-    assert tick == other_tick
-    assert hash(tick) == hash(other_tick)
-    assert tick != pubsub(name="tock")
-    assert tick != request(name="tick")
-
-
-def test_events_and_signals_are_frozen() -> None:
-    """
-    An event's and a signal's fields should not change once made.
-
-    Given: An event and a signal
-    When: Their names are assigned
-    Then: FrozenInstanceError is raised for each
+    Given: An event
+    When: Its name is assigned
+    Then: FrozenInstanceError is raised
     """
     # Arrange
     placed = pubsub(_OrderPlaced)
-    tick = pubsub(name="tick")
 
     # Act / Assert
     with pytest.raises(FrozenInstanceError):
         placed.name = "other"  # pyright: ignore[reportAttributeAccessIssue]
-    with pytest.raises(FrozenInstanceError):
-        tick.name = "other"  # pyright: ignore[reportAttributeAccessIssue]
 
 
-def test_events_and_signals_print_as_made() -> None:
+def test_events_print_as_made() -> None:
     """
-    An event and a signal should print as the parts they were made from.
+    An event should print as the parts it was made from.
 
-    Given: A transactional event of _OrderPlaced, and a signal
-    When: Each is printed with repr
-    Then: The event shows its name, payload type's name and pattern, and the signal its name
-        and pattern
+    Given: A transactional event of _OrderPlaced
+    When: It's printed with repr
+    Then: It shows its name, payload type's name and pattern
     """
     # Arrange
     placed = pubsub(_OrderPlaced, name="orders.placed", mode=Transactional())
-    tick = pubsub(name="tick")
 
     # Act / Assert
     assert repr(placed) == "Event('orders.placed', _OrderPlaced, PubSub(mode=Transactional()))"
-    assert repr(tick) == "Signal('tick', PubSub(mode=Immediate()))"
 
 
 def test_takes_takes_a_payload() -> None:
@@ -387,21 +324,19 @@ def test_a_request_is_immediate() -> None:
     assert Request().mode == Immediate()
 
 
-def test_pubsub_makes_an_event_or_signal_of_its_mode() -> None:
+def test_pubsub_makes_an_event_of_its_mode() -> None:
     """
-    Pubsub given a mode should make an event or signal of a PubSub of that mode.
+    Pubsub given a mode should make an event of a PubSub of that mode.
 
-    Given: A payload type and a name
-    When: pubsub is called with Transactional, with and without the payload
-    Then: The event and the signal each hold a transactional PubSub
+    Given: A payload type
+    When: pubsub is called with it and Transactional
+    Then: The event holds a transactional PubSub
     """
     # Act
     placed = pubsub(_OrderPlaced, mode=Transactional())
-    tick = pubsub(name="tick", mode=Transactional())
 
     # Assert
     assert placed == Event("_OrderPlaced", _OrderPlaced, PubSub(Transactional()))
-    assert tick == Signal("tick", PubSub(Transactional()))
 
 
 def test_the_package_exports_events_and_patterns() -> None:
@@ -419,7 +354,6 @@ def test_the_package_exports_events_and_patterns() -> None:
         "Immediate",
         "PubSub",
         "Request",
-        "Signal",
         "Transactional",
         "pubsub",
         "request",

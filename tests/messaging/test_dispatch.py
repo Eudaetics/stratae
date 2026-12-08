@@ -38,10 +38,23 @@ from stratae.messaging.errors import (
     MultipleRespondersError,
     NoResponderError,
 )
-from stratae.messaging.event import Immediate, Named, PubSub, Request, Signal, pubsub, request
+from stratae.messaging.event import Event, Immediate, Named, PubSub, Request, pubsub, request
 
-_SAVED = pubsub(name="saved")
-_PRICE = request(name="price", reply=int)
+
+class _Saved:
+    """An empty payload."""
+
+
+class _Price:
+    """Another empty payload."""
+
+
+class _Lint:
+    """A third empty payload."""
+
+
+_SAVED = pubsub(_Saved, name="saved")
+_PRICE = request(_Price, name="price", reply=int)
 
 
 class _LoudPubSub(PubSub[Immediate]):
@@ -294,7 +307,7 @@ def test_dispatcher_lookup_is_exact() -> None:
     Then: PubSub and Request find theirs, and the subclass is refused with its message
     """
     # Arrange
-    loud = Signal("lint", _LoudPubSub())
+    loud = Event("lint", _Lint, _LoudPubSub())
     refusal = r"^no dispatcher for '_LoudPubSub' events like 'lint'; give one in dispatchers=$"
 
     # Act / Assert

@@ -26,8 +26,17 @@ from stratae.messaging.errors import DuplicateError, MessagingError
 from stratae.messaging.event import pubsub, request
 from stratae.messaging.registry import Registry
 
-_SAVED = pubsub(name="saved")
-_DELETED = pubsub(name="deleted")
+
+class _Saved:
+    """An empty payload."""
+
+
+class _Deleted:
+    """Another empty payload."""
+
+
+_SAVED = pubsub(_Saved, name="saved")
+_DELETED = pubsub(_Deleted, name="deleted")
 
 
 def test_calls_keep_registration_order() -> None:
@@ -198,11 +207,11 @@ def test_a_held_map_never_changes() -> None:
     assert held == {"log": "write a log line"}
 
 
-def test_events_and_signals_of_any_pattern_share_a_registry() -> None:
+def test_events_of_any_pattern_share_a_registry() -> None:
     """
-    One registry should hold events and signals of every pattern.
+    One registry should hold events of every pattern.
 
-    Given: A pub/sub signal and a request event
+    Given: A pub/sub event and a request event
     When: A key is registered for each
     Then: Each has its own calls, and both are listed
     """
