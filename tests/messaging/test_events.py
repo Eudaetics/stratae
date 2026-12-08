@@ -10,6 +10,7 @@ This test suite verifies the following behaviors:
 - An async def function is refused when it's attached.
 - An event of an empty payload type is named after it, and its functions are given the payload
   emitted.
+- An emit gives its dispatcher the registered calls as they're held, and the payload.
 - Every pub/sub function runs; each error goes where the pub/sub dispatcher sends it, never to
   the emitter, and emit returns None.
 - A request returns its responder's reply, and a responder's error reaches the emitter.
@@ -24,7 +25,7 @@ This test suite verifies the following behaviors:
 """
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -204,6 +205,42 @@ def test_an_empty_payload_is_an_event() -> None:
     # Assert
     assert _TICK.name == "_Tick"
     assert given == [tick]
+
+
+def test_an_emit_passes_the_registered_calls() -> None:
+    """
+    An emit should give its dispatcher the registered calls as they're held, and the payload.
+
+    Given: Events whose pub/sub dispatcher records what it's given, and one function
+    When: The event is emitted twice
+    Then: Each time the dispatcher got the same map of the function, and that emit's payload
+    """
+    # Arrange
+    given: list[tuple[Mapping[Callable[..., object], Callable[[Any], object]], object]] = []
+
+    def record(
+        event: Named,
+        calls: Mapping[Callable[..., object], Callable[[Any], object]],
+        payload: Any,
+        /,
+    ) -> None:
+        given.append((calls, payload))
+
+    events = Events(dispatchers={**SYNC_DISPATCHERS, PubSub: record})
+    first, second = _OrderPlaced(), _OrderPlaced()
+
+    @events.handle(_PLACED)
+    def audit(placed: _OrderPlaced) -> None: ...
+
+    # Act
+    events.emit(_PLACED, first)
+    events.emit(_PLACED, second)
+
+    # Assert
+    (calls, first_given), (again, second_given) = given
+    assert calls is again
+    assert dict(calls) == {audit: audit}
+    assert (first_given, second_given) == (first, second)
 
 
 def test_failures_go_where_the_pubsub_dispatcher_says() -> None:

@@ -3,6 +3,7 @@ Unit tests for the dispatchers.
 
 This test suite verifies the following behaviors:
 
+- FanOut and AsyncFanOut give each call the payload.
 - FanOut and AsyncFanOut run every call in order, pass each failure to on_failure with its
   event and function as it happens, and return None.
 - on_failure is log_failures by default, which logs each failure at ERROR on stratae.messaging,
@@ -10,7 +11,7 @@ This test suite verifies the following behaviors:
 - An on_failure that raises is logged against it, and the fan-out returns.
 - A BaseException that isn't an Exception propagates at once and stops the calls after it.
 - AsyncFanOut awaits each call before starting the next.
-- respond and respond_async return the one call's result.
+- respond and respond_async give the one call the payload, and return its result.
 - respond and respond_async refuse no calls and several calls before calling anything, with
   errors that are MessagingErrors and LookupErrors.
 - dispatcher_for finds a dispatcher by the pattern's exact type, and refuses a type it lacks.
@@ -63,31 +64,31 @@ class _LoudPubSub(PubSub[Immediate]):
     __slots__ = ()
 
 
-def _recording(ran: list[str], key: str) -> Callable[[], None]:
+def _recording(ran: list[str], key: str) -> Callable[[_Saved], None]:
     """Make a call that records its key when it runs."""
 
-    def call() -> None:
+    def call(_saved: _Saved) -> None:
         ran.append(key)
 
     return call
 
 
-def _raising(ran: list[str], key: str, error: BaseException) -> Callable[[], None]:
+def _raising(ran: list[str], key: str, error: BaseException) -> Callable[[_Saved], None]:
     """Make a call that records its key, then raises the error."""
 
-    def call() -> None:
+    def call(_saved: _Saved) -> None:
         ran.append(key)
         raise error
 
     return call
 
 
-def _awaitable(call: Callable[[], None]) -> Callable[[], Awaitable[None]]:
+def _awaitable(call: Callable[[_Saved], None]) -> Callable[[_Saved], Awaitable[None]]:
     """Make an async call that yields to the loop, then runs the sync one."""
 
-    async def run() -> None:
+    async def run(saved: _Saved) -> None:
         await asyncio.sleep(0)
-        call()
+        call(saved)
 
     return run
 
@@ -98,10 +99,39 @@ def _keyed[C: Callable[..., object]](*calls: C) -> dict[Callable[..., object], C
 
 
 def _awaited(
-    calls: dict[Callable[..., object], Callable[[], None]],
-) -> dict[Callable[..., object], Callable[[], Awaitable[None]]]:
+    calls: dict[Callable[..., object], Callable[[_Saved], None]],
+) -> dict[Callable[..., object], Callable[[_Saved], Awaitable[None]]]:
     """Make each call async, keyed by the same function."""
     return {fn: _awaitable(call) for fn, call in calls.items()}
+
+
+async def test_fan_out_gives_each_call_the_payload() -> None:
+    """
+    Both fan-outs should give each call the payload.
+
+    Given: Two calls that record what they're given
+    When: FanOut and AsyncFanOut run them with one payload
+    Then: Each call was given that payload, by both
+    """
+    # Arrange
+    given: list[_Saved] = []
+    saved = _Saved()
+
+    def first(payload: _Saved) -> None:
+        given.append(payload)
+
+    def second(payload: _Saved) -> None:
+        given.append(payload)
+
+    calls = _keyed(first, second)
+
+    # Act
+    FanOut()(_SAVED, calls, saved)
+    await AsyncFanOut()(_SAVED, _awaited(calls), saved)
+
+    # Assert
+    assert given == [saved] * 4
+    assert all(payload is saved for payload in given)
 
 
 async def test_fan_out_reports_each_failure_and_returns_none() -> None:
@@ -124,8 +154,8 @@ async def test_fan_out_reports_each_failure_and_returns_none() -> None:
         failures.append((event, fn, error))
 
     # Act
-    result = FanOut(record)(_SAVED, calls)
-    async_result = await AsyncFanOut(record)(_SAVED, _awaited(calls))
+    result = FanOut(record)(_SAVED, calls, _Saved())
+    async_result = await AsyncFanOut(record)(_SAVED, _awaited(calls), _Saved())
 
     # Assert
     assert ran == ["a", "b", "c", "d"] * 2
@@ -145,13 +175,13 @@ async def test_log_failures_logs_with_traceback(caplog: pytest.LogCaptureFixture
     # Arrange
     error = RuntimeError("the audit store is down")
 
-    def audit() -> None:
+    def audit(_saved: _Saved) -> None:
         raise error
 
     # Act
     with caplog.at_level(logging.ERROR, logger="stratae.messaging"):
-        FanOut()(_SAVED, {audit: audit})
-        await AsyncFanOut()(_SAVED, {audit: _awaitable(audit)})
+        FanOut()(_SAVED, {audit: audit}, _Saved())
+        await AsyncFanOut()(_SAVED, {audit: _awaitable(audit)}, _Saved())
 
     # Assert
     assert FanOut().on_failure is log_failures
@@ -181,13 +211,13 @@ async def test_failing_on_failure_is_logged(caplog: pytest.LogCaptureFixture) ->
 
     down = RuntimeError("the audit store is down")
 
-    def audit() -> None:
+    def audit(_saved: _Saved) -> None:
         raise down
 
     # Act
     with caplog.at_level(logging.ERROR, logger="stratae.messaging"):
-        FanOut(report)(_SAVED, {audit: audit})
-        await AsyncFanOut(report)(_SAVED, {audit: _awaitable(audit)})
+        FanOut(report)(_SAVED, {audit: audit}, _Saved())
+        await AsyncFanOut(report)(_SAVED, {audit: _awaitable(audit)}, _Saved())
 
     # Assert
     assert len(caplog.records) == 2
@@ -213,9 +243,9 @@ async def test_base_exceptions_propagate_at_once() -> None:
 
     # Act / Assert
     with pytest.raises(KeyboardInterrupt):
-        FanOut()(_SAVED, calls)
+        FanOut()(_SAVED, calls, _Saved())
     with pytest.raises(KeyboardInterrupt):
-        await AsyncFanOut()(_SAVED, _awaited(calls))
+        await AsyncFanOut()(_SAVED, _awaited(calls), _Saved())
     assert ran == ["a", "b"] * 2
 
 
@@ -230,8 +260,8 @@ async def test_fan_out_async_runs_one_call_at_a_time() -> None:
     # Arrange
     steps: list[str] = []
 
-    def stepping(key: str) -> Callable[[], Awaitable[None]]:
-        async def call() -> None:
+    def stepping(key: str) -> Callable[[_Saved], Awaitable[None]]:
+        async def call(_saved: _Saved) -> None:
             steps.append(f"start {key}")
             await asyncio.sleep(0)
             steps.append(f"end {key}")
@@ -239,7 +269,7 @@ async def test_fan_out_async_runs_one_call_at_a_time() -> None:
         return call
 
     # Act
-    await AsyncFanOut()(_SAVED, _keyed(stepping("a"), stepping("b")))
+    await AsyncFanOut()(_SAVED, _keyed(stepping("a"), stepping("b")), _Saved())
 
     # Assert
     assert steps == ["start a", "end a", "start b", "end b"]
@@ -255,16 +285,39 @@ async def test_respond_returns_the_one_reply() -> None:
     """
 
     # Arrange
-    def price() -> int:
+    def price(_price: _Price) -> int:
         return 42
 
-    async def answer() -> int:
+    async def answer(_price: _Price) -> int:
         await asyncio.sleep(0)
         return 42
 
     # Act / Assert
-    assert respond(_PRICE, {price: price}) == 42
-    assert await respond_async(_PRICE, {answer: answer}) == 42
+    assert respond(_PRICE, {price: price}, _Price()) == 42
+    assert await respond_async(_PRICE, {answer: answer}, _Price()) == 42
+
+
+async def test_respond_gives_its_call_the_payload() -> None:
+    """
+    Both responds should give the one call the payload.
+
+    Given: One call returning what it's given, sync and async
+    When: respond and respond_async run it with one payload
+    Then: Each returns that payload
+    """
+    # Arrange
+    asked = _Price()
+
+    def echo(payload: _Price) -> _Price:
+        return payload
+
+    async def echo_async(payload: _Price) -> _Price:
+        await asyncio.sleep(0)
+        return payload
+
+    # Act / Assert
+    assert respond(_PRICE, {echo: echo}, asked) is asked
+    assert await respond_async(_PRICE, {echo_async: echo_async}, asked) is asked
 
 
 async def test_respond_refuses_none_and_several() -> None:
@@ -285,13 +338,13 @@ async def test_respond_refuses_none_and_several() -> None:
 
     # Act / Assert
     with pytest.raises(NoResponderError, match=none):
-        respond(_PRICE, {})
+        respond(_PRICE, {}, _Price())
     with pytest.raises(NoResponderError, match=none):
-        await respond_async(_PRICE, {})
+        await respond_async(_PRICE, {}, _Price())
     with pytest.raises(MultipleRespondersError, match=several):
-        respond(_PRICE, two)
+        respond(_PRICE, two, _Saved())
     with pytest.raises(MultipleRespondersError, match=several):
-        await respond_async(_PRICE, async_two)
+        await respond_async(_PRICE, async_two, _Saved())
     assert ran == []
     for error in (NoResponderError, MultipleRespondersError):
         assert issubclass(error, MessagingError)

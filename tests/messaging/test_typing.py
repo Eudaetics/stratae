@@ -355,23 +355,24 @@ async def test_dispatchers_are_typed() -> None:
 
     Given: The built-in dispatchers and the default mappings
     When: Each is assigned to its protocol, and each is called
-    Then: Pyright accepts each, a fan-out gives None, and a respond its reply
+    Then: Pyright accepts each, a fan-out gives None, a respond its reply for a payload of its
+        call's type, and another payload is a type error
     """
     # Arrange
     placed = pubsub(_Order)
     priced = request(_PlaceOrder, reply=_Order)
     order = _Order()
 
-    async def answer() -> _Order:
+    async def answer(asked: _PlaceOrder) -> _Order:
         await asyncio.sleep(0)
         return order
 
-    async def nothing() -> None:
+    async def nothing(placed: _Order) -> None:
         await asyncio.sleep(0)
 
-    def log() -> None: ...
+    def log(placed: _Order) -> None: ...
 
-    def price() -> _Order:
+    def price(asked: _PlaceOrder) -> _Order:
         return order
 
     sync: tuple[Dispatcher, ...] = (FanOut(), respond)
@@ -380,10 +381,11 @@ async def test_dispatchers_are_typed() -> None:
     # Act / Assert
     assert_type(SYNC_DISPATCHERS, Mapping[type, Dispatcher])
     assert_type(ASYNC_DISPATCHERS, Mapping[type, AsyncDispatcher])
-    assert_type(FanOut()(placed, {log: log}), None)
-    assert_type(await AsyncFanOut()(placed, {nothing: nothing}), None)
-    assert_type(respond(priced, {price: price}), _Order)
-    assert_type(await respond_async(priced, {answer: answer}), _Order)
+    assert_type(FanOut()(placed, {log: log}, order), None)
+    assert_type(await AsyncFanOut()(placed, {nothing: nothing}, order), None)
+    assert_type(respond(priced, {price: price}, _PlaceOrder()), _Order)
+    assert_type(await respond_async(priced, {answer: answer}, _PlaceOrder()), _Order)
+    respond(priced, {price: price}, _Invoice())  # pyright: ignore[reportArgumentType]
     assert (len(sync), len(awaited)) == (2, 2)
 
 

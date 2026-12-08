@@ -44,12 +44,6 @@ class BaseEvents[Result, D]:
             raise TypeError(_NOT_IMMEDIATE.format(event.name, mode.label))
         return dispatcher_for(self._dispatchers, event, event.pattern)
 
-    def _calls(
-        self, event: Named, payload: object, /
-    ) -> Mapping[Callable[..., object], Callable[[], Result]]:
-        """Return the event's calls, each bound to the payload."""
-        return {fn: partial(call, payload) for fn, call in self._registry.calls(event).items()}
-
 
 class Events(BaseEvents[object, Dispatcher]):
     """Functions attached to events, run synchronously when an event is emitted."""
@@ -68,7 +62,7 @@ class Events(BaseEvents[object, Dispatcher]):
     ) -> Result:
         """Run every function attached to the event, as its pattern says."""
         dispatch = self._dispatcher(event)
-        return dispatch(event, self._calls(event, payload))
+        return dispatch(event, self._registry.calls(event), payload)
 
     def _attach(self, event: Named, fn: Callable[..., object], /) -> None:
         """Attach the function, refusing an async one."""
@@ -94,7 +88,7 @@ class AsyncEvents(BaseEvents[Awaitable[object], AsyncDispatcher]):
     ) -> Result:
         """Await every function attached to the event, as its pattern says."""
         dispatch = self._dispatcher(event)
-        return await dispatch(event, self._calls(event, payload))
+        return await dispatch(event, self._registry.calls(event), payload)
 
     def _attach(self, event: Named, fn: Callable[..., object], /) -> None:
         """Attach the function, as an awaitable call if it's sync."""

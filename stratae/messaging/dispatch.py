@@ -24,9 +24,13 @@ class Dispatcher(Protocol):
     """Runs an event's calls and returns what the emit returns."""
 
     def __call__(
-        self, event: Named, calls: Mapping[Callable[..., object], Callable[[], Any]], /
+        self,
+        event: Named,
+        calls: Mapping[Callable[..., object], Callable[[Any], Any]],
+        payload: Any,
+        /,
     ) -> Any:
-        """Run the calls."""
+        """Run the calls with the payload."""
         ...
 
 
@@ -34,9 +38,13 @@ class AsyncDispatcher(Protocol):
     """Awaits an event's calls and returns what the emit returns."""
 
     def __call__(
-        self, event: Named, calls: Mapping[Callable[..., object], Callable[[], Awaitable[Any]]], /
+        self,
+        event: Named,
+        calls: Mapping[Callable[..., object], Callable[[Any], Awaitable[Any]]],
+        payload: Any,
+        /,
     ) -> Awaitable[Any]:
-        """Await the calls."""
+        """Await the calls with the payload."""
         ...
 
 
@@ -47,13 +55,17 @@ class FanOut:
     on_failure: OnFailure = log_failures
     """Told of each call that raised."""
 
-    def __call__(
-        self, event: Named, calls: Mapping[Callable[..., object], Callable[[], object]], /
+    def __call__[Payload](
+        self,
+        event: Named,
+        calls: Mapping[Callable[..., object], Callable[[Payload], object]],
+        payload: Payload,
+        /,
     ) -> None:
-        """Run every call in order."""
+        """Run every call with the payload, in order."""
         for fn, call in calls.items():
             try:
-                call()
+                call(payload)
             except Exception as error:
                 _report(self.on_failure, event, fn, error)
 
@@ -65,30 +77,39 @@ class AsyncFanOut:
     on_failure: OnFailure = log_failures
     """Told of each call that raised."""
 
-    async def __call__(
+    async def __call__[Payload](
         self,
         event: Named,
-        calls: Mapping[Callable[..., object], Callable[[], Awaitable[object]]],
+        calls: Mapping[Callable[..., object], Callable[[Payload], Awaitable[object]]],
+        payload: Payload,
         /,
     ) -> None:
-        """Await every call in order, each before starting the next."""
+        """Await every call with the payload in order, each before starting the next."""
         for fn, call in calls.items():
             try:
-                await call()
+                await call(payload)
             except Exception as error:
                 _report(self.on_failure, event, fn, error)
 
 
-def respond[R](event: Named, calls: Mapping[Callable[..., object], Callable[[], R]], /) -> R:
-    """Run the one call and return its reply."""
-    return _responder(event, calls)()
+def respond[Payload, Reply](
+    event: Named,
+    calls: Mapping[Callable[..., object], Callable[[Payload], Reply]],
+    payload: Payload,
+    /,
+) -> Reply:
+    """Run the one call with the payload and return its reply."""
+    return _responder(event, calls)(payload)
 
 
-async def respond_async[R](
-    event: Named, calls: Mapping[Callable[..., object], Callable[[], Awaitable[R]]], /
-) -> R:
-    """Await the one call and return its reply."""
-    return await _responder(event, calls)()
+async def respond_async[Payload, Reply](
+    event: Named,
+    calls: Mapping[Callable[..., object], Callable[[Payload], Awaitable[Reply]]],
+    payload: Payload,
+    /,
+) -> Reply:
+    """Await the one call with the payload and return its reply."""
+    return await _responder(event, calls)(payload)
 
 
 def dispatcher_for[D](dispatchers: Mapping[type, D], event: Named, pattern: object, /) -> D:
