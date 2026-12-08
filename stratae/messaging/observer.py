@@ -10,8 +10,10 @@ the event. `events.emit(event, payload)` runs every function attached to it, as 
 pattern says. Pub/sub runs each function and returns nothing. A request runs its one responder
 and returns the reply.
 
-A pub/sub function that raises never stops the rest, and its error never reaches the emitter.
-Each error goes to `on_failure`, which is {py:func}`log_failures` unless another is given. A
+An emit returns what the event's dispatcher returns. The pub/sub dispatcher reports its own
+failures: a function that raises never stops the rest, and its error goes to the dispatcher's
+`on_failure`, never to the emitter. To send failures elsewhere, give a
+{py:class}`FanOut <stratae.messaging.dispatch.FanOut>` of your own in `dispatchers=`. A
 responder's error does reach the emitter, which is waiting for its reply.
 
 Both deliver immediate events only, since they run functions at once. An event of any other
@@ -72,16 +74,17 @@ notified
 ```
 ````
 
-````{example} A failure reaching on_failure
+````{example} Sending failures elsewhere
 ```{code-block} python
-from stratae.messaging import Events, pubsub
+from stratae.messaging import Events, PubSub, pubsub
+from stratae.messaging.dispatch import SYNC_DISPATCHERS, FanOut
 
 saved = pubsub(name="saved")
 
 def report(event, fn, error):
     print(f"{fn.__name__} failed handling {event.name}: {error}")
 
-events = Events(on_failure=report)
+events = Events(dispatchers={**SYNC_DISPATCHERS, PubSub: FanOut(report)})
 
 @events.handle(saved)
 def audit() -> None:
@@ -100,7 +103,6 @@ logged
 ````
 """
 
-import logging
 from collections.abc import Awaitable, Callable, Mapping
 from functools import partial
 from typing import Any, overload
@@ -113,26 +115,11 @@ from stratae.messaging.dispatch import (
     Dispatcher,
     dispatcher_for,
 )
-from stratae.messaging.event import Event, Immediate, Named, Pattern, PubSub, Signal
+from stratae.messaging.event import Event, Immediate, Named, Pattern, Signal
 from stratae.messaging.handling import AsyncHandles, Handles
 from stratae.messaging.registry import Registry
 
-type OnFailure = Callable[[Named, Callable[..., object], Exception], None]
-"""Told of each function that raised while handling a pub/sub event."""
-
-_logger = logging.getLogger("stratae.messaging")
 _NO_PAYLOAD = object()
-
-
-def log_failures(event: Named, fn: Callable[..., object], error: Exception, /) -> None:
-    """
-    Log a function's failure at `ERROR`, with its traceback.
-
-    :param event: The event it was handling.
-    :param fn: The function that raised.
-    :param error: What it raised.
-    """
-    _logger.error("%r failed handling %r", fn, event.name, exc_info=error)
 
 
 class BaseEvents[Result, D]:
@@ -142,26 +129,20 @@ class BaseEvents[Result, D]:
     It's typed by what each attached call returns, and by the kind of dispatcher.
     """
 
-    __slots__ = ("_dispatchers", "_on_failure", "_registry")
+    __slots__ = ("_dispatchers", "_registry")
 
     _default_dispatchers: Mapping[type, D]
 
-    def __init__(
-        self,
-        *,
-        dispatchers: Mapping[type, D] | None = None,
-        on_failure: OnFailure = log_failures,
-    ) -> None:
+    def __init__(self, *, dispatchers: Mapping[type, D] | None = None) -> None:
         """
         Make an empty set of attachments.
 
         :param dispatchers: The dispatcher for each pattern type, replacing the built-in ones
-            whole. Extend them with `{**SYNC_DISPATCHERS, Gather: gather}`, or
-            `ASYNC_DISPATCHERS` on {py:class}`AsyncEvents`.
-        :param on_failure: Told of each function that raised while handling a pub/sub event.
+            whole. Extend them with `{**SYNC_DISPATCHERS, Gather: gather}`, or send pub/sub
+            failures elsewhere with `{**SYNC_DISPATCHERS, PubSub: FanOut(report)}`. On
+            {py:class}`AsyncEvents`, extend `ASYNC_DISPATCHERS` with `AsyncFanOut`.
         """
         self._dispatchers = self._default_dispatchers if dispatchers is None else dispatchers
-        self._on_failure = on_failure
         self._registry = Registry[Callable[..., object], Callable[..., Result]]()
 
     def remove(self, event: Named, fn: Callable[..., object], /) -> None:
@@ -197,22 +178,6 @@ class BaseEvents[Result, D]:
         if payload is _NO_PAYLOAD:
             return calls
         return {fn: partial(call, payload) for fn, call in calls.items()}
-
-    def _settled(self, event: Named, result: Any, /) -> object:
-        """
-        Return what the emit returns: the dispatcher's result, or nothing for pub/sub.
-
-        Pub/sub's result is its failures. Each goes to `on_failure`, and an error `on_failure`
-        raises is logged.
-        """
-        if type(event.pattern) is not PubSub:
-            return result
-        for fn, error in result:
-            try:
-                self._on_failure(event, fn, error)
-            except Exception as failed:
-                log_failures(event, self._on_failure, failed)
-        return None
 
 
 class Events(BaseEvents[object, Dispatcher]):
@@ -252,7 +217,7 @@ class Events(BaseEvents[object, Dispatcher]):
             pattern.
         """
         dispatch = self._dispatcher(event)
-        return self._settled(event, dispatch(event, self._calls(event, payload)))
+        return dispatch(event, self._calls(event, payload))
 
     def _attach(self, event: Named, fn: Callable[..., object], /) -> None:
         """Attach the function, refusing an async one."""
@@ -298,7 +263,7 @@ class AsyncEvents(BaseEvents[Awaitable[object], AsyncDispatcher]):
             pattern.
         """
         dispatch = self._dispatcher(event)
-        return self._settled(event, await dispatch(event, self._calls(event, payload)))
+        return await dispatch(event, self._calls(event, payload))
 
     def _attach(self, event: Named, fn: Callable[..., object], /) -> None:
         """Attach the function, as an awaitable call if it's sync."""

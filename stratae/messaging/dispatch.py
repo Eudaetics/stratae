@@ -1,38 +1,42 @@
 """
 Run an event's calls and combine their results.
 
-A dispatcher takes an event and its calls, which take no arguments. It returns what the emit
-returns. {py:func}`dispatcher_for` finds one by the exact type of the event's pattern, so a
-subclass doesn't inherit its parent's.
+A dispatcher takes an event and its calls, which take no arguments, each keyed by the function
+it runs. It returns what the emit returns. {py:func}`dispatcher_for` finds one by the exact type
+of the event's pattern, so a subclass doesn't inherit its parent's.
 
-{py:func}`fan_out` runs every call of a pub/sub event in order. A call that raises an
-{py:exc}`Exception` doesn't stop the rest, and its error is returned with its key. Any other
-{py:exc}`BaseException` propagates. {py:func}`respond` runs a request's one responder and
-returns its reply. It refuses none or several before running anything. {py:func}`fan_out_async`
-and {py:func}`respond_async` await their calls.
+{py:class}`FanOut` runs every call of a pub/sub event in order, and returns nothing. A call
+that raises an {py:exc}`Exception` doesn't stop the rest. Its error goes to the fan-out's
+`on_failure` as it happens, which is {py:func}`log_failures` unless another is given. An error
+`on_failure` raises is logged too. Any other {py:exc}`BaseException` propagates.
+{py:func}`respond` runs a request's one responder and returns its reply. It refuses none or
+several before running anything. {py:class}`AsyncFanOut` and {py:func}`respond_async` await
+their calls.
 
 {py:data}`SYNC_DISPATCHERS` and {py:data}`ASYNC_DISPATCHERS` hold the built-in dispatchers. To
-dispatch a pattern of your own, extend one.
+dispatch a pattern of your own, or send failures elsewhere, extend one.
 
-````{example} A fan-out returning a failure
+````{example} A fan-out reporting a failure
 ```{code-block} python
-from stratae.messaging.dispatch import fan_out
+from stratae.messaging.dispatch import FanOut
 from stratae.messaging.event import pubsub
 
 saved = pubsub(name="saved")
 
-def log() -> None:
-    print("logged")
+def report(event, fn, error):
+    print(f"{fn.__name__} failed handling {event.name}: {error}")
 
 def audit() -> None:
     raise RuntimeError("the audit store is down")
 
-for key, error in fan_out(saved, {"audit": audit, "log": log}):
-    print(key, error)
+def log() -> None:
+    print("logged")
+
+FanOut(report)(saved, {audit: audit, log: log})
 ```
 ```{output}
+audit failed handling saved: the audit store is down
 logged
-audit the audit store is down
 ```
 ````
 
@@ -43,7 +47,11 @@ from stratae.messaging.errors import NoResponderError
 from stratae.messaging.event import request
 
 price = request(name="price", reply=int)
-print(respond(price, {"lookup": lambda: 42}))
+
+def lookup() -> int:
+    return 42
+
+print(respond(price, {lookup: lookup}))
 
 try:
     respond(price, {})
@@ -87,10 +95,16 @@ class Gather:
 def gather(event, calls, /):
     return [call() for call in calls.values()]
 
+def style() -> int:
+    return 1
+
+def types() -> int:
+    return 2
+
 lint = Signal("lint", Gather())
 dispatchers = {**SYNC_DISPATCHERS, Gather: gather}
 dispatch = dispatcher_for(dispatchers, lint, lint.pattern)
-print(dispatch(lint, {"style": lambda: 1, "types": lambda: 2}))
+print(dispatch(lint, {style: style, types: types}))
 
 try:
     dispatcher_for(SYNC_DISPATCHERS, lint, lint.pattern)
@@ -104,23 +118,43 @@ no dispatcher for 'Gather' events like 'lint'; give one in dispatchers=
 ````
 """
 
+import logging
 from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Protocol
 
 from stratae.messaging.errors import MultipleRespondersError, NoResponderError
 from stratae.messaging.event import Named, PubSub, Request
 
+type OnFailure = Callable[[Named, Callable[..., object], Exception], None]
+"""Told of each call that raised while a pub/sub event was dispatched."""
+
+_logger = logging.getLogger("stratae.messaging")
+
+
+def log_failures(event: Named, fn: Callable[..., object], error: Exception, /) -> None:
+    """
+    Log a function's failure at `ERROR`, with its traceback.
+
+    :param event: The event it was handling.
+    :param fn: The function that raised.
+    :param error: What it raised.
+    """
+    _logger.error("%r failed handling %r", fn, event.name, exc_info=error)
+
 
 class Dispatcher(Protocol):
     """Runs an event's calls and returns what the emit returns."""
 
-    def __call__[K](self, event: Named, calls: Mapping[K, Callable[[], Any]], /) -> Any:
+    def __call__(
+        self, event: Named, calls: Mapping[Callable[..., object], Callable[[], Any]], /
+    ) -> Any:
         """
         Run the calls.
 
         :param event: The event being emitted.
-        :param calls: The calls, by key.
+        :param calls: The calls, by the function each runs.
         :returns: What the emit returns.
         """
         ...
@@ -129,63 +163,74 @@ class Dispatcher(Protocol):
 class AsyncDispatcher(Protocol):
     """Awaits an event's calls and returns what the emit returns."""
 
-    def __call__[K](
-        self, event: Named, calls: Mapping[K, Callable[[], Awaitable[Any]]], /
+    def __call__(
+        self, event: Named, calls: Mapping[Callable[..., object], Callable[[], Awaitable[Any]]], /
     ) -> Awaitable[Any]:
         """
         Await the calls.
 
         :param event: The event being emitted.
-        :param calls: The calls, by key.
+        :param calls: The calls, by the function each runs.
         :returns: What the emit returns.
         """
         ...
 
 
-def fan_out[K](
-    _event: Named, calls: Mapping[K, Callable[[], object]], /
-) -> list[tuple[K, Exception]]:
-    """
-    Run every call in order.
+@dataclass(frozen=True, slots=True)
+class FanOut:
+    """Runs every call in order, reporting each failure as it happens, and returns nothing."""
 
-    :param _event: Unused.
-    :param calls: The calls, by key.
-    :returns: The key and error of each call that raised.
-    """
-    failures: list[tuple[K, Exception]] = []
-    for key, call in calls.items():
-        try:
-            call()
-        except Exception as error:
-            failures.append((key, error))
-    return failures
+    on_failure: OnFailure = log_failures
+    """Told of each call that raised."""
 
+    def __call__(
+        self, event: Named, calls: Mapping[Callable[..., object], Callable[[], object]], /
+    ) -> None:
+        """
+        Run every call in order.
 
-async def fan_out_async[K](
-    _event: Named, calls: Mapping[K, Callable[[], Awaitable[object]]], /
-) -> list[tuple[K, Exception]]:
-    """
-    Await every call in order.
-
-    :param _event: Unused.
-    :param calls: The calls, by key.
-    :returns: The key and error of each call that raised.
-    """
-    failures: list[tuple[K, Exception]] = []
-    for key, call in calls.items():
-        try:
-            await call()
-        except Exception as error:
-            failures.append((key, error))
-    return failures
+        :param event: The event being emitted.
+        :param calls: The calls, by the function each runs.
+        """
+        for fn, call in calls.items():
+            try:
+                call()
+            except Exception as error:
+                _report(self.on_failure, event, fn, error)
 
 
-def respond[K, R](event: Named, calls: Mapping[K, Callable[[], R]], /) -> R:
+@dataclass(frozen=True, slots=True)
+class AsyncFanOut:
+    """Awaits every call in order, reporting each failure as it happens, and returns nothing."""
+
+    on_failure: OnFailure = log_failures
+    """Told of each call that raised."""
+
+    async def __call__(
+        self,
+        event: Named,
+        calls: Mapping[Callable[..., object], Callable[[], Awaitable[object]]],
+        /,
+    ) -> None:
+        """
+        Await every call in order, each before starting the next.
+
+        :param event: The event being emitted.
+        :param calls: The calls, by the function each runs.
+        """
+        for fn, call in calls.items():
+            try:
+                await call()
+            except Exception as error:
+                _report(self.on_failure, event, fn, error)
+
+
+def respond[R](event: Named, calls: Mapping[Callable[..., object], Callable[[], R]], /) -> R:
     """
     Run the one call and return its reply.
 
     :param event: The request being emitted.
-    :param calls: The calls, by key.
+    :param calls: The calls, by the function each runs.
     :returns: The reply.
     :raises NoResponderError: If there are no calls.
     :raises MultipleRespondersError: If there are several.
@@ -193,12 +238,14 @@ def respond[K, R](event: Named, calls: Mapping[K, Callable[[], R]], /) -> R:
     return _responder(event, calls)()
 
 
-async def respond_async[K, R](event: Named, calls: Mapping[K, Callable[[], Awaitable[R]]], /) -> R:
+async def respond_async[R](
+    event: Named, calls: Mapping[Callable[..., object], Callable[[], Awaitable[R]]], /
+) -> R:
     """
     Await the one call and return its reply.
 
     :param event: The request being emitted.
-    :param calls: The calls, by key.
+    :param calls: The calls, by the function each runs.
     :returns: The reply.
     :raises NoResponderError: If there are no calls.
     :raises MultipleRespondersError: If there are several.
@@ -221,7 +268,17 @@ def dispatcher_for[D](dispatchers: Mapping[type, D], event: Named, pattern: obje
         raise TypeError(_NO_DISPATCHER.format(type(pattern).__name__, event.name)) from None
 
 
-def _responder[K, C](event: Named, calls: Mapping[K, C], /) -> C:
+def _report(
+    on_failure: OnFailure, event: Named, fn: Callable[..., object], error: Exception, /
+) -> None:
+    """Tell `on_failure` of the failure, logging an error it raises against it."""
+    try:
+        on_failure(event, fn, error)
+    except Exception as failed:
+        log_failures(event, on_failure, failed)
+
+
+def _responder[C](event: Named, calls: Mapping[Callable[..., object], C], /) -> C:
     """Return the one responder, refusing none or several."""
     if len(calls) == 1:
         return next(iter(calls.values()))
@@ -230,11 +287,11 @@ def _responder[K, C](event: Named, calls: Mapping[K, C], /) -> C:
     raise MultipleRespondersError(_RESPONDERS.format(event.name, len(calls)))
 
 
-SYNC_DISPATCHERS: Mapping[type, Dispatcher] = MappingProxyType({PubSub: fan_out, Request: respond})
+SYNC_DISPATCHERS: Mapping[type, Dispatcher] = MappingProxyType({PubSub: FanOut(), Request: respond})
 """The built-in dispatchers, by pattern type."""
 
 ASYNC_DISPATCHERS: Mapping[type, AsyncDispatcher] = MappingProxyType(
-    {PubSub: fan_out_async, Request: respond_async}
+    {PubSub: AsyncFanOut(), Request: respond_async}
 )
 """The built-in async dispatchers, by pattern type."""
 
