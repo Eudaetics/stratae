@@ -24,6 +24,7 @@ This test suite verifies the following behaviors:
   Immediate.
 - Events are Named, so a registry holds every kind, and a registry gives a read-only map
   typed by its key and call, and lists its events as Named.
+- Local and a user's own class with no base meet Delivery, and each is AnyDelivery.
 - Each built-in dispatcher meets its protocol, a fan-out returns None, and a respond returns
   its call's reply.
 - Handles and AsyncHandles take a handler of the event's payload returning what its pattern
@@ -44,6 +45,7 @@ from typing import Any, assert_type
 import pytest
 
 from stratae.depends import inject
+from stratae.messaging.delivery import AnyDelivery, Delivery, Local
 from stratae.messaging.dispatch import (
     ASYNC_DISPATCHERS,
     SYNC_DISPATCHERS,
@@ -99,6 +101,21 @@ class _Scheduled:
     def label(self) -> str:
         """How the mode reads."""
         return "scheduled"
+
+
+@dataclass(frozen=True, slots=True)
+class _Printed:
+    """A user's own delivery: prepares a line, and sends it to a list."""
+
+    lines: list[str]
+
+    def prepare(self, received: _Order, /) -> str:
+        """Prepare the line for an order."""
+        return f"order {id(received)}"
+
+    def send(self, operation: str, /) -> None:
+        """Send the line to the list."""
+        self.lines.append(operation)
 
 
 def _takes_any_mode[Payload](
@@ -347,6 +364,35 @@ def test_events_are_named() -> None:
     unregistered = registry.calls(pubsub(_Tick, name="other"))
     with pytest.raises(TypeError):
         unregistered["count"] = 5  # pyright: ignore[reportIndexIssue]
+
+
+def test_a_users_own_delivery_meets_the_protocol() -> None:
+    """
+    A delivery class of the user's own, with no base class, should meet Delivery.
+
+    Given: The user's own delivery, and a Local
+    When: Each is assigned to Delivery of what it takes, prepares and returns, and to the other's
+    Then: Pyright accepts its own, refuses the other, and each is AnyDelivery
+    """
+
+    # Arrange
+    def count(_order: _Order) -> int:
+        return 1
+
+    lines: list[str] = []
+
+    # Act
+    printed: Delivery[_Order, str, None] = _Printed(lines)
+    local: Delivery[_Order, _Order, int] = Local(count)
+    wrong: Delivery[_Order, _Order, int] = _Printed(lines)  # pyright: ignore[reportAssignmentType]
+    deliveries: tuple[AnyDelivery, ...] = (printed, local)
+
+    # Assert
+    assert_type(Local(count), Local[_Order, int])
+    printed.send(printed.prepare(_Order()))
+    assert len(lines) == 1
+    assert len(deliveries) == 2
+    assert wrong is not local
 
 
 async def test_dispatchers_are_typed() -> None:

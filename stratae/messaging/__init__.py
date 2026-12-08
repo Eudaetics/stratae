@@ -1,5 +1,6 @@
 """Messaging: indirection by event."""
 
+from stratae.messaging.delivery import Delivery
 from stratae.messaging.envelope import Envelope, EnvelopeFactory
 from stratae.messaging.event import (
     DeliveryMode,
@@ -15,6 +16,7 @@ from stratae.messaging.observer import AsyncEvents, Events
 
 __all__ = [
     "AsyncEvents",
+    "Delivery",
     "DeliveryMode",
     "Envelope",
     "EnvelopeFactory",
