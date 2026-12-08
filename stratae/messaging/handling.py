@@ -4,7 +4,7 @@ from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
 from typing import Any, overload
 
-from stratae.messaging.event import Event, Pattern, Signal
+from stratae.messaging.event import Event, Pattern
 
 type Register = Callable[[Callable[..., object]], None]
 """Registers a function for an event."""
@@ -24,19 +24,11 @@ class Handles[E]:
         object.__setattr__(self, "event", event)
         object.__setattr__(self, "register", register)
 
-    @overload
     def __call__[Payload, Result](
         self: "Handles[Event[Payload, Pattern[Any, Result]]]",
         fn: Callable[[Payload], Result],
         /,
-    ) -> Callable[[Payload], Result]: ...
-    @overload
-    def __call__[Result](
-        self: "Handles[Signal[Pattern[Any, Result]]]",
-        fn: Callable[[], Result],
-        /,
-    ) -> Callable[[], Result]: ...
-    def __call__(self, fn: Callable[..., object], /) -> Callable[..., object]:
+    ) -> Callable[[Payload], Result]:
         """Register `fn` for the event."""
         self.register(fn)
         return fn
@@ -68,18 +60,6 @@ class AsyncHandles[E]:
         fn: Callable[[Payload], Result],
         /,
     ) -> Callable[[Payload], Result]: ...
-    @overload
-    def __call__[Result](
-        self: "AsyncHandles[Signal[Pattern[Any, Result]]]",
-        fn: Callable[[], Coroutine[Any, Any, Result]],
-        /,
-    ) -> Callable[[], Coroutine[Any, Any, Result]]: ...
-    @overload
-    def __call__[Result](
-        self: "AsyncHandles[Signal[Pattern[Any, Result]]]",
-        fn: Callable[[], Result],
-        /,
-    ) -> Callable[[], Result]: ...
     def __call__(self, fn: Callable[..., object], /) -> Callable[..., object]:
         """Register `fn` for the event."""
         self.register(fn)

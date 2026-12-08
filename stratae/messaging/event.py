@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from types import NoneType
-from typing import Any, Protocol, overload
+from typing import Any, Protocol
 
 
 class DeliveryMode(Protocol):
@@ -128,7 +128,7 @@ class Request[Reply = None]:
 
 
 class Named(Protocol):
-    """An event of any kind: what events and signals of every pattern meet."""
+    """An event of any pattern: what every event meets."""
 
     @property
     def name(self) -> str:
@@ -166,72 +166,15 @@ class Event[Payload, Pat: Pattern[Any, Any]]:
         return f"Event({self.name!r}, {self.payload.__name__}, {self.pattern!r})"
 
 
-@dataclass(frozen=True, slots=True, init=False, repr=False)
-class Signal[Pat: Pattern[Any, Any]]:
-    """An operation taking nothing: its name and its pattern."""
-
-    name: str
-    """The signal's name, which transports identify it by."""
-    pattern: Pat
-    """How its attached functions' results combine."""
-
-    def __init__(self, name: str, pattern: Pat) -> None:
-        """Make a signal."""
-        object.__setattr__(self, "name", name)
-        object.__setattr__(self, "pattern", pattern)
-
-    def __repr__(self) -> str:
-        """Show the signal as the parts it was made from."""
-        return f"Signal({self.name!r}, {self.pattern!r})"
-
-
-@overload
-def pubsub[Mode: DeliveryMode = Immediate](
-    *, name: str, mode: Mode = Immediate()
-) -> Signal[PubSub[Mode]]: ...
-@overload
 def pubsub[Payload, Mode: DeliveryMode = Immediate](
     payload: type[Payload], /, *, name: str | None = None, mode: Mode = Immediate()
-) -> Event[Payload, PubSub[Mode]]: ...
-def pubsub[Payload, Mode: DeliveryMode = Immediate](
-    payload: type[Payload] | None = None,
-    /,
-    *,
-    name: str | None = None,
-    mode: Mode = Immediate(),
-) -> Event[Payload, PubSub[Mode]] | Signal[PubSub[Mode]]:
-    """Make a pub/sub event, or a pub/sub signal if the payload is left out."""
-    return _made(payload, name, PubSub(mode))
+) -> Event[Payload, PubSub[Mode]]:
+    """Make a pub/sub event."""
+    return Event(name or payload.__name__, payload, PubSub(mode))
 
 
-@overload
-def request[Reply = None](
-    *, name: str, reply: type[Reply] | None = None
-) -> Signal[Request[Reply]]: ...
-@overload
 def request[Payload, Reply = None](
     payload: type[Payload], /, *, name: str | None = None, reply: type[Reply] | None = None
-) -> Event[Payload, Request[Reply]]: ...
-def request[Payload, Reply = None](
-    payload: type[Payload] | None = None,
-    /,
-    *,
-    name: str | None = None,
-    reply: type[Reply] | None = None,
-) -> Event[Payload, Request[Reply]] | Signal[Request[Reply]]:
-    """Make a request event, or a request signal if the payload is left out."""
-    return _made(payload, name, Request(reply))
-
-
-_NAME_REQUIRED = "a signal has no payload to be named after; give it a name="
-
-
-def _made[Payload, Pat: Pattern[Any, Any]](
-    payload: type[Payload] | None, name: str | None, pattern: Pat
-) -> Event[Payload, Pat] | Signal[Pat]:
-    """Make an event of the payload, or a signal if there's none, refusing an unnamed signal."""
-    if payload is not None:
-        return Event(name or payload.__name__, payload, pattern)
-    if name is None:
-        raise TypeError(_NAME_REQUIRED)
-    return Signal(name, pattern)
+) -> Event[Payload, Request[Reply]]:
+    """Make a request event."""
+    return Event(name or payload.__name__, payload, Request(reply))

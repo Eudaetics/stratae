@@ -2,7 +2,7 @@
 
 from collections.abc import Awaitable, Callable, Mapping
 from functools import partial
-from typing import Any, overload
+from typing import Any
 
 from stratae.callables import awaitable, is_async_callable
 from stratae.messaging.dispatch import (
@@ -12,11 +12,9 @@ from stratae.messaging.dispatch import (
     Dispatcher,
     dispatcher_for,
 )
-from stratae.messaging.event import Event, Immediate, Named, Pattern, Signal
+from stratae.messaging.event import Event, Immediate, Named, Pattern
 from stratae.messaging.handling import AsyncHandles, Handles
 from stratae.messaging.registry import Registry
-
-_NO_PAYLOAD = object()
 
 
 class BaseEvents[Result, D]:
@@ -49,11 +47,8 @@ class BaseEvents[Result, D]:
     def _calls(
         self, event: Named, payload: object, /
     ) -> Mapping[Callable[..., object], Callable[[], Result]]:
-        """Return the event's calls, each bound to the payload unless it's a signal's."""
-        calls = self._registry.calls(event)
-        if payload is _NO_PAYLOAD:
-            return calls
-        return {fn: partial(call, payload) for fn, call in calls.items()}
+        """Return the event's calls, each bound to the payload."""
+        return {fn: partial(call, payload) for fn, call in self._registry.calls(event).items()}
 
 
 class Events(BaseEvents[object, Dispatcher]):
@@ -68,13 +63,9 @@ class Events(BaseEvents[object, Dispatcher]):
         self._dispatcher(event)
         return Handles(event, partial(self._attach, event))
 
-    @overload
     def emit[Payload, Result](
         self, event: Event[Payload, Pattern[Result, Any]], payload: Payload, /
-    ) -> Result: ...
-    @overload
-    def emit[Result](self, event: Signal[Pattern[Result, Any]], /) -> Result: ...
-    def emit(self, event: Named, payload: object = _NO_PAYLOAD, /) -> object:
+    ) -> Result:
         """Run every function attached to the event, as its pattern says."""
         dispatch = self._dispatcher(event)
         return dispatch(event, self._calls(event, payload))
@@ -98,13 +89,9 @@ class AsyncEvents(BaseEvents[Awaitable[object], AsyncDispatcher]):
         self._dispatcher(event)
         return AsyncHandles(event, partial(self._attach, event))
 
-    @overload
     async def emit[Payload, Result](
         self, event: Event[Payload, Pattern[Result, Any]], payload: Payload, /
-    ) -> Result: ...
-    @overload
-    async def emit[Result](self, event: Signal[Pattern[Result, Any]], /) -> Result: ...
-    async def emit(self, event: Named, payload: object = _NO_PAYLOAD, /) -> object:
+    ) -> Result:
         """Await every function attached to the event, as its pattern says."""
         dispatch = self._dispatcher(event)
         return await dispatch(event, self._calls(event, payload))
