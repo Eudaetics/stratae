@@ -1,108 +1,4 @@
-"""
-Run an event's calls and combine their results.
-
-A dispatcher takes an event and its calls, which take no arguments. It returns what the emit
-returns. {py:func}`dispatcher_for` finds one by the exact type of the event's pattern, so a
-subclass doesn't inherit its parent's.
-
-{py:func}`fan_out` runs every call of a pub/sub event in order. A call that raises an
-{py:exc}`Exception` doesn't stop the rest, and its error is returned with its key. Any other
-{py:exc}`BaseException` propagates. {py:func}`respond` runs a request's one responder and
-returns its reply. It refuses none or several before running anything. {py:func}`fan_out_async`
-and {py:func}`respond_async` await their calls.
-
-{py:data}`SYNC_DISPATCHERS` and {py:data}`ASYNC_DISPATCHERS` hold the built-in dispatchers. To
-dispatch a pattern of your own, extend one.
-
-````{example} A fan-out returning a failure
-```{code-block} python
-from stratae.messaging.dispatch import fan_out
-from stratae.messaging.event import pubsub
-
-saved = pubsub(name="saved")
-
-def log() -> None:
-    print("logged")
-
-def audit() -> None:
-    raise RuntimeError("the audit store is down")
-
-for key, error in fan_out(saved, {"audit": audit, "log": log}):
-    print(key, error)
-```
-```{output}
-logged
-audit the audit store is down
-```
-````
-
-````{example} A request with no responder
-```{code-block} python
-from stratae.messaging.dispatch import respond
-from stratae.messaging.errors import NoResponderError
-from stratae.messaging.event import request
-
-price = request(name="price", reply=int)
-print(respond(price, {"lookup": lambda: 42}))
-
-try:
-    respond(price, {})
-except NoResponderError as error:
-    print(error)
-```
-```{output}
-42
-no responder attached to request 'price'
-```
-````
-
-````{example} A pattern of a user's own
-```{code-block} python
-from dataclasses import dataclass
-
-from stratae.messaging.dispatch import SYNC_DISPATCHERS, dispatcher_for
-from stratae.messaging.event import Immediate, Signal
-
-@dataclass(frozen=True, slots=True)
-class Gather:
-    @property
-    def emits(self) -> type[list[int]]:
-        return list
-
-    @property
-    def answers(self) -> bool:
-        return False
-
-    @property
-    def local_only(self) -> bool:
-        return True
-
-    @property
-    def mode(self) -> Immediate:
-        return Immediate()
-
-    def returned(self, result: int, /) -> None:
-        pass
-
-def gather(event, calls, /):
-    return [call() for call in calls.values()]
-
-lint = Signal("lint", Gather())
-dispatchers = {**SYNC_DISPATCHERS, Gather: gather}
-dispatch = dispatcher_for(dispatchers, lint, lint.pattern)
-print(dispatch(lint, {"style": lambda: 1, "types": lambda: 2}))
-
-try:
-    dispatcher_for(SYNC_DISPATCHERS, lint, lint.pattern)
-except TypeError as error:
-    print(error)
-```
-```{output}
-[1, 2]
-no dispatcher for 'Gather' events like 'lint'; give one in dispatchers=
-```
-````
-"""
+"""Run an event's calls and combine their results."""
 
 from collections.abc import Awaitable, Callable, Mapping
 from types import MappingProxyType
@@ -116,13 +12,7 @@ class Dispatcher(Protocol):
     """Runs an event's calls and returns what the emit returns."""
 
     def __call__[K](self, event: Named, calls: Mapping[K, Callable[[], Any]], /) -> Any:
-        """
-        Run the calls.
-
-        :param event: The event being emitted.
-        :param calls: The calls, by key.
-        :returns: What the emit returns.
-        """
+        """Run the calls."""
         ...
 
 
@@ -132,26 +22,14 @@ class AsyncDispatcher(Protocol):
     def __call__[K](
         self, event: Named, calls: Mapping[K, Callable[[], Awaitable[Any]]], /
     ) -> Awaitable[Any]:
-        """
-        Await the calls.
-
-        :param event: The event being emitted.
-        :param calls: The calls, by key.
-        :returns: What the emit returns.
-        """
+        """Await the calls."""
         ...
 
 
 def fan_out[K](
     _event: Named, calls: Mapping[K, Callable[[], object]], /
 ) -> list[tuple[K, Exception]]:
-    """
-    Run every call in order.
-
-    :param _event: Unused.
-    :param calls: The calls, by key.
-    :returns: The key and error of each call that raised.
-    """
+    """Run every call in order."""
     failures: list[tuple[K, Exception]] = []
     for key, call in calls.items():
         try:
@@ -164,13 +42,7 @@ def fan_out[K](
 async def fan_out_async[K](
     _event: Named, calls: Mapping[K, Callable[[], Awaitable[object]]], /
 ) -> list[tuple[K, Exception]]:
-    """
-    Await every call in order.
-
-    :param _event: Unused.
-    :param calls: The calls, by key.
-    :returns: The key and error of each call that raised.
-    """
+    """Await every call in order."""
     failures: list[tuple[K, Exception]] = []
     for key, call in calls.items():
         try:
@@ -181,40 +53,17 @@ async def fan_out_async[K](
 
 
 def respond[K, R](event: Named, calls: Mapping[K, Callable[[], R]], /) -> R:
-    """
-    Run the one call and return its reply.
-
-    :param event: The request being emitted.
-    :param calls: The calls, by key.
-    :returns: The reply.
-    :raises NoResponderError: If there are no calls.
-    :raises MultipleRespondersError: If there are several.
-    """
+    """Run the one call and return its reply."""
     return _responder(event, calls)()
 
 
 async def respond_async[K, R](event: Named, calls: Mapping[K, Callable[[], Awaitable[R]]], /) -> R:
-    """
-    Await the one call and return its reply.
-
-    :param event: The request being emitted.
-    :param calls: The calls, by key.
-    :returns: The reply.
-    :raises NoResponderError: If there are no calls.
-    :raises MultipleRespondersError: If there are several.
-    """
+    """Await the one call and return its reply."""
     return await _responder(event, calls)()
 
 
 def dispatcher_for[D](dispatchers: Mapping[type, D], event: Named, pattern: object, /) -> D:
-    """
-    Return the dispatcher for the pattern's exact type.
-
-    :param dispatchers: The dispatchers, by pattern type.
-    :param event: The event, for the error.
-    :param pattern: The event's pattern.
-    :raises TypeError: If there's no dispatcher for its type.
-    """
+    """Return the dispatcher for the pattern's exact type."""
     try:
         return dispatchers[type(pattern)]
     except KeyError:
