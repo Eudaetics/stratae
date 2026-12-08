@@ -24,8 +24,8 @@ This test suite verifies the following behaviors:
   Immediate.
 - Events and signals are Named, so a registry holds both, and a registry gives a read-only map
   typed by its key and call, and lists its events as Named.
-- Each built-in dispatcher meets its protocol, a fan-out returns its keys with their errors,
-  and a respond returns its call's reply.
+- Each built-in dispatcher meets its protocol, a fan-out returns None, and a respond returns
+  its call's reply.
 - Handles and AsyncHandles take a handler of the event's payload returning what its pattern
   takes, and return it typed by the event. Handles refuses an async function, and AsyncHandles
   keeps one a coroutine function.
@@ -48,9 +48,9 @@ from stratae.messaging.dispatch import (
     ASYNC_DISPATCHERS,
     SYNC_DISPATCHERS,
     AsyncDispatcher,
+    AsyncFanOut,
     Dispatcher,
-    fan_out,
-    fan_out_async,
+    FanOut,
     respond,
     respond_async,
 )
@@ -367,7 +367,7 @@ async def test_dispatchers_are_typed() -> None:
 
     Given: The built-in dispatchers and the default mappings
     When: Each is assigned to its protocol, and each is called
-    Then: Pyright accepts each, a fan-out gives its keys with errors, and a respond its reply
+    Then: Pyright accepts each, a fan-out gives None, and a respond its reply
     """
     # Arrange
     placed = pubsub(_Order)
@@ -381,16 +381,21 @@ async def test_dispatchers_are_typed() -> None:
     async def nothing() -> None:
         await asyncio.sleep(0)
 
-    sync: tuple[Dispatcher, ...] = (fan_out, respond)
-    awaited: tuple[AsyncDispatcher, ...] = (fan_out_async, respond_async)
+    def log() -> None: ...
+
+    def price() -> _Order:
+        return order
+
+    sync: tuple[Dispatcher, ...] = (FanOut(), respond)
+    awaited: tuple[AsyncDispatcher, ...] = (AsyncFanOut(), respond_async)
 
     # Act / Assert
     assert_type(SYNC_DISPATCHERS, Mapping[type, Dispatcher])
     assert_type(ASYNC_DISPATCHERS, Mapping[type, AsyncDispatcher])
-    assert_type(fan_out(placed, {"log": lambda: None}), list[tuple[str, Exception]])
-    assert_type(await fan_out_async(placed, {1: nothing}), list[tuple[int, Exception]])
-    assert_type(respond(priced, {"price": lambda: order}), _Order)
-    assert_type(await respond_async(priced, {"price": answer}), _Order)
+    assert_type(FanOut()(placed, {log: log}), None)
+    assert_type(await AsyncFanOut()(placed, {nothing: nothing}), None)
+    assert_type(respond(priced, {price: price}), _Order)
+    assert_type(await respond_async(priced, {answer: answer}), _Order)
     assert (len(sync), len(awaited)) == (2, 2)
 
 

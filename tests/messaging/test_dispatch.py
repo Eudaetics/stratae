@@ -3,9 +3,13 @@ Unit tests for the dispatchers.
 
 This test suite verifies the following behaviors:
 
-- fan_out and fan_out_async run every call in order and return each failure with its key.
+- FanOut and AsyncFanOut run every call in order, pass each failure to on_failure with its
+  event and function as it happens, and return None.
+- on_failure is log_failures by default, which logs each failure at ERROR on stratae.messaging,
+  with its traceback.
+- An on_failure that raises is logged against it, and the fan-out returns.
 - A BaseException that isn't an Exception propagates at once and stops the calls after it.
-- fan_out_async awaits each call before starting the next.
+- AsyncFanOut awaits each call before starting the next.
 - respond and respond_async return the one call's result.
 - respond and respond_async refuse no calls and several calls before calling anything, with
   errors that are MessagingErrors and LookupErrors.
@@ -14,6 +18,7 @@ This test suite verifies the following behaviors:
 """
 
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable
 
 import pytest
@@ -21,9 +26,10 @@ import pytest
 from stratae.messaging.dispatch import (
     ASYNC_DISPATCHERS,
     SYNC_DISPATCHERS,
+    AsyncFanOut,
+    FanOut,
     dispatcher_for,
-    fan_out,
-    fan_out_async,
+    log_failures,
     respond,
     respond_async,
 )
@@ -32,7 +38,7 @@ from stratae.messaging.errors import (
     MultipleRespondersError,
     NoResponderError,
 )
-from stratae.messaging.event import Immediate, PubSub, Request, Signal, pubsub, request
+from stratae.messaging.event import Immediate, Named, PubSub, Request, Signal, pubsub, request
 
 _SAVED = pubsub(name="saved")
 _PRICE = request(name="price", reply=int)
@@ -73,35 +79,109 @@ def _awaitable(call: Callable[[], None]) -> Callable[[], Awaitable[None]]:
     return run
 
 
-async def test_fan_out_runs_every_call_and_returns_failures() -> None:
+def _keyed[C: Callable[..., object]](*calls: C) -> dict[Callable[..., object], C]:
+    """Key each call by itself, as the function it runs."""
+    return {call: call for call in calls}
+
+
+def _awaited(
+    calls: dict[Callable[..., object], Callable[[], None]],
+) -> dict[Callable[..., object], Callable[[], Awaitable[None]]]:
+    """Make each call async, keyed by the same function."""
+    return {fn: _awaitable(call) for fn, call in calls.items()}
+
+
+async def test_fan_out_reports_each_failure_and_returns_none() -> None:
     """
-    Both fan-outs should run every call and return each failure with its key, in order.
+    Both fan-outs should run every call, tell on_failure of each failure, and return None.
 
     Given: Four calls, the second and fourth raising
-    When: fan_out and fan_out_async run them
-    Then: All four run in order, and the two failures come back with their keys
+    When: FanOut and AsyncFanOut run them, each with an on_failure that records
+    Then: All four run in order, on_failure gets the event, function and error of each
+        failure in order, and each returns None
     """
     # Arrange
     late, missing = ValueError("late"), KeyError("missing")
     ran: list[str] = []
-    calls = {
-        "a": _recording(ran, "a"),
-        "b": _raising(ran, "b", late),
-        "c": _recording(ran, "c"),
-        "d": _raising(ran, "d", missing),
-    }
+    failures: list[tuple[Named, Callable[..., object], Exception]] = []
+    b, d = _raising(ran, "b", late), _raising(ran, "d", missing)
+    calls = _keyed(_recording(ran, "a"), b, _recording(ran, "c"), d)
+
+    def record(event: Named, fn: Callable[..., object], error: Exception) -> None:
+        failures.append((event, fn, error))
 
     # Act
-    failures = fan_out(_SAVED, calls)
-    async_failures = await fan_out_async(
-        _SAVED, {key: _awaitable(call) for key, call in calls.items()}
-    )
+    result = FanOut(record)(_SAVED, calls)
+    async_result = await AsyncFanOut(record)(_SAVED, _awaited(calls))
 
     # Assert
     assert ran == ["a", "b", "c", "d"] * 2
-    assert failures == [("b", late), ("d", missing)]
-    assert async_failures == [("b", late), ("d", missing)]
-    assert fan_out(_SAVED, {}) == []
+    assert failures == [(_SAVED, b, late), (_SAVED, d, missing)] * 2
+    assert result is None
+    assert async_result is None
+
+
+async def test_log_failures_logs_with_traceback(caplog: pytest.LogCaptureFixture) -> None:
+    """
+    By default, each failure should be logged at ERROR on stratae.messaging, with its traceback.
+
+    Given: A call that raises
+    When: FanOut and AsyncFanOut run it with their default on_failure
+    Then: Each logs one ERROR record naming the function and the event, carrying the error
+    """
+    # Arrange
+    error = RuntimeError("the audit store is down")
+
+    def audit() -> None:
+        raise error
+
+    # Act
+    with caplog.at_level(logging.ERROR, logger="stratae.messaging"):
+        FanOut()(_SAVED, {audit: audit})
+        await AsyncFanOut()(_SAVED, {audit: _awaitable(audit)})
+
+    # Assert
+    assert FanOut().on_failure is log_failures
+    assert AsyncFanOut().on_failure is log_failures
+    assert len(caplog.records) == 2
+    for record in caplog.records:
+        assert record.name == "stratae.messaging"
+        assert record.levelno == logging.ERROR
+        assert record.getMessage() == f"{audit!r} failed handling 'saved'"
+        assert record.exc_info is not None
+        assert record.exc_info[1] is error
+
+
+async def test_failing_on_failure_is_logged(caplog: pytest.LogCaptureFixture) -> None:
+    """
+    An on_failure that raises should be logged against it, and the fan-out should return.
+
+    Given: An on_failure that raises, and a call that raises
+    When: FanOut and AsyncFanOut run the call
+    Then: Each returns, and logs the on_failure's own error against it
+    """
+    # Arrange
+    broken = RuntimeError("the report channel is down")
+
+    def report(event: Named, fn: Callable[..., object], error: Exception) -> None:
+        raise broken
+
+    down = RuntimeError("the audit store is down")
+
+    def audit() -> None:
+        raise down
+
+    # Act
+    with caplog.at_level(logging.ERROR, logger="stratae.messaging"):
+        FanOut(report)(_SAVED, {audit: audit})
+        await AsyncFanOut(report)(_SAVED, {audit: _awaitable(audit)})
+
+    # Assert
+    assert len(caplog.records) == 2
+    for record in caplog.records:
+        assert record.getMessage() == f"{report!r} failed handling 'saved'"
+        assert record.exc_info is not None
+        assert record.exc_info[1] is broken
 
 
 async def test_base_exceptions_propagate_at_once() -> None:
@@ -109,31 +189,29 @@ async def test_base_exceptions_propagate_at_once() -> None:
     A BaseException that isn't an Exception should propagate at once, from both fan-outs.
 
     Given: Three calls, the second raising KeyboardInterrupt
-    When: fan_out and fan_out_async run them
+    When: FanOut and AsyncFanOut run them
     Then: KeyboardInterrupt propagates from each, and the third call never runs
     """
     # Arrange
     ran: list[str] = []
-    calls = {
-        "a": _recording(ran, "a"),
-        "b": _raising(ran, "b", KeyboardInterrupt()),
-        "c": _recording(ran, "c"),
-    }
+    calls = _keyed(
+        _recording(ran, "a"), _raising(ran, "b", KeyboardInterrupt()), _recording(ran, "c")
+    )
 
     # Act / Assert
     with pytest.raises(KeyboardInterrupt):
-        fan_out(_SAVED, calls)
+        FanOut()(_SAVED, calls)
     with pytest.raises(KeyboardInterrupt):
-        await fan_out_async(_SAVED, {key: _awaitable(call) for key, call in calls.items()})
+        await AsyncFanOut()(_SAVED, _awaited(calls))
     assert ran == ["a", "b"] * 2
 
 
 async def test_fan_out_async_runs_one_call_at_a_time() -> None:
     """
-    fan_out_async should await each call before starting the next.
+    AsyncFanOut should await each call before starting the next.
 
     Given: Two async calls, each yielding to the loop between its start and its end
-    When: fan_out_async runs them
+    When: AsyncFanOut runs them
     Then: The first ends before the second starts
     """
     # Arrange
@@ -148,7 +226,7 @@ async def test_fan_out_async_runs_one_call_at_a_time() -> None:
         return call
 
     # Act
-    await fan_out_async(_SAVED, {"a": stepping("a"), "b": stepping("b")})
+    await AsyncFanOut()(_SAVED, _keyed(stepping("a"), stepping("b")))
 
     # Assert
     assert steps == ["start a", "end a", "start b", "end b"]
@@ -164,13 +242,16 @@ async def test_respond_returns_the_one_reply() -> None:
     """
 
     # Arrange
+    def price() -> int:
+        return 42
+
     async def answer() -> int:
         await asyncio.sleep(0)
         return 42
 
     # Act / Assert
-    assert respond(_PRICE, {"price": lambda: 42}) == 42
-    assert await respond_async(_PRICE, {"price": answer}) == 42
+    assert respond(_PRICE, {price: price}) == 42
+    assert await respond_async(_PRICE, {answer: answer}) == 42
 
 
 async def test_respond_refuses_none_and_several() -> None:
@@ -184,8 +265,8 @@ async def test_respond_refuses_none_and_several() -> None:
     """
     # Arrange
     ran: list[str] = []
-    two = {"a": _recording(ran, "a"), "b": _recording(ran, "b")}
-    async_two = {key: _awaitable(call) for key, call in two.items()}
+    two = _keyed(_recording(ran, "a"), _recording(ran, "b"))
+    async_two = _awaited(two)
     none = r"^no responder attached to request 'price'$"
     several = r"^request 'price' has 2 responders; exactly one is required$"
 
@@ -217,7 +298,7 @@ def test_dispatcher_lookup_is_exact() -> None:
     refusal = r"^no dispatcher for '_LoudPubSub' events like 'lint'; give one in dispatchers=$"
 
     # Act / Assert
-    assert dispatcher_for(SYNC_DISPATCHERS, _SAVED, PubSub()) is fan_out
+    assert dispatcher_for(SYNC_DISPATCHERS, _SAVED, PubSub()) == FanOut()
     assert dispatcher_for(SYNC_DISPATCHERS, _PRICE, Request(int)) is respond
     with pytest.raises(TypeError, match=refusal):
         dispatcher_for(SYNC_DISPATCHERS, loud, loud.pattern)
@@ -232,9 +313,9 @@ def test_default_dispatchers_cover_pubsub_and_request_and_are_read_only() -> Non
     Then: Each maps PubSub and Request to its dispatchers, and a write raises TypeError
     """
     # Act / Assert
-    assert dict(SYNC_DISPATCHERS) == {PubSub: fan_out, Request: respond}
-    assert dict(ASYNC_DISPATCHERS) == {PubSub: fan_out_async, Request: respond_async}
+    assert dict(SYNC_DISPATCHERS) == {PubSub: FanOut(), Request: respond}
+    assert dict(ASYNC_DISPATCHERS) == {PubSub: AsyncFanOut(), Request: respond_async}
     with pytest.raises(TypeError, match="does not support item assignment"):
-        SYNC_DISPATCHERS[_LoudPubSub] = fan_out  # pyright: ignore[reportIndexIssue]
+        SYNC_DISPATCHERS[_LoudPubSub] = FanOut()  # pyright: ignore[reportIndexIssue]
     with pytest.raises(TypeError, match="does not support item assignment"):
-        ASYNC_DISPATCHERS[_LoudPubSub] = fan_out_async  # pyright: ignore[reportIndexIssue]
+        ASYNC_DISPATCHERS[_LoudPubSub] = AsyncFanOut()  # pyright: ignore[reportIndexIssue]

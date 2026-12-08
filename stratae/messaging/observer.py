@@ -1,6 +1,5 @@
 """Attach functions to events, and run them when an event is emitted."""
 
-import logging
 from collections.abc import Awaitable, Callable, Mapping
 from functools import partial
 from typing import Any, overload
@@ -13,38 +12,23 @@ from stratae.messaging.dispatch import (
     Dispatcher,
     dispatcher_for,
 )
-from stratae.messaging.event import Event, Immediate, Named, Pattern, PubSub, Signal
+from stratae.messaging.event import Event, Immediate, Named, Pattern, Signal
 from stratae.messaging.handling import AsyncHandles, Handles
 from stratae.messaging.registry import Registry
 
-type OnFailure = Callable[[Named, Callable[..., object], Exception], None]
-"""Told of each function that raised while handling a pub/sub event."""
-
-_logger = logging.getLogger("stratae.messaging")
 _NO_PAYLOAD = object()
-
-
-def log_failures(event: Named, fn: Callable[..., object], error: Exception, /) -> None:
-    """Log a function's failure at `ERROR`, with its traceback."""
-    _logger.error("%r failed handling %r", fn, event.name, exc_info=error)
 
 
 class BaseEvents[Result, D]:
     """What {py:class}`Events` and {py:class}`AsyncEvents` share."""
 
-    __slots__ = ("_dispatchers", "_on_failure", "_registry")
+    __slots__ = ("_dispatchers", "_registry")
 
     _default_dispatchers: Mapping[type, D]
 
-    def __init__(
-        self,
-        *,
-        dispatchers: Mapping[type, D] | None = None,
-        on_failure: OnFailure = log_failures,
-    ) -> None:
+    def __init__(self, *, dispatchers: Mapping[type, D] | None = None) -> None:
         """Make an empty set of attachments."""
         self._dispatchers = self._default_dispatchers if dispatchers is None else dispatchers
-        self._on_failure = on_failure
         self._registry = Registry[Callable[..., object], Callable[..., Result]]()
 
     def remove(self, event: Named, fn: Callable[..., object], /) -> None:
@@ -71,17 +55,6 @@ class BaseEvents[Result, D]:
             return calls
         return {fn: partial(call, payload) for fn, call in calls.items()}
 
-    def _settled(self, event: Named, result: Any, /) -> object:
-        """Return what the emit returns: the dispatcher's result, or nothing for pub/sub."""
-        if type(event.pattern) is not PubSub:
-            return result
-        for fn, error in result:
-            try:
-                self._on_failure(event, fn, error)
-            except Exception as failed:
-                log_failures(event, self._on_failure, failed)
-        return None
-
 
 class Events(BaseEvents[object, Dispatcher]):
     """Functions attached to events, run synchronously when an event is emitted."""
@@ -104,7 +77,7 @@ class Events(BaseEvents[object, Dispatcher]):
     def emit(self, event: Named, payload: object = _NO_PAYLOAD, /) -> object:
         """Run every function attached to the event, as its pattern says."""
         dispatch = self._dispatcher(event)
-        return self._settled(event, dispatch(event, self._calls(event, payload)))
+        return dispatch(event, self._calls(event, payload))
 
     def _attach(self, event: Named, fn: Callable[..., object], /) -> None:
         """Attach the function, refusing an async one."""
@@ -134,7 +107,7 @@ class AsyncEvents(BaseEvents[Awaitable[object], AsyncDispatcher]):
     async def emit(self, event: Named, payload: object = _NO_PAYLOAD, /) -> object:
         """Await every function attached to the event, as its pattern says."""
         dispatch = self._dispatcher(event)
-        return self._settled(event, await dispatch(event, self._calls(event, payload)))
+        return await dispatch(event, self._calls(event, payload))
 
     def _attach(self, event: Named, fn: Callable[..., object], /) -> None:
         """Attach the function, as an awaitable call if it's sync."""

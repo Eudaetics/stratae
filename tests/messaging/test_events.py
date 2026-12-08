@@ -9,10 +9,8 @@ This test suite verifies the following behaviors:
   AsyncEvents.
 - An async def function is refused when it's attached.
 - A signal's functions are called with nothing, and an event's with its payload.
-- Every pub/sub function runs; each error goes to on_failure, never to the emitter, and emit
-  returns None.
-- log_failures logs each failure at ERROR on stratae.messaging, with its traceback.
-- An on_failure that raises is logged, and never reaches the emitter.
+- Every pub/sub function runs; each error goes where the pub/sub dispatcher sends it, never to
+  the emitter, and emit returns None.
 - A request returns its responder's reply, and a responder's error reaches the emitter.
 - An event that isn't immediate is refused when it's handled and when it's emitted, on Events
   and on AsyncEvents.
@@ -20,19 +18,27 @@ This test suite verifies the following behaviors:
   and on AsyncEvents.
 - AsyncEvents awaits sync and async functions alike, one at a time in attach order, and lists
   and removes the functions as they were attached.
-- On AsyncEvents, an async pub/sub function's error goes to on_failure, and an async responder's
-  reply is returned.
+- On AsyncEvents, an async pub/sub function's error goes where the pub/sub dispatcher sends it,
+  and an async responder's reply is returned.
 """
 
 import asyncio
-import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
 import pytest
 
-from stratae.messaging import AsyncEvents, Events, Immediate, Transactional, pubsub, request
+from stratae.messaging import (
+    AsyncEvents,
+    Events,
+    Immediate,
+    PubSub,
+    Transactional,
+    pubsub,
+    request,
+)
+from stratae.messaging.dispatch import ASYNC_DISPATCHERS, SYNC_DISPATCHERS, AsyncFanOut, FanOut
 from stratae.messaging.errors import DuplicateError
 from stratae.messaging.event import Named, Pattern, Signal
 
@@ -187,18 +193,23 @@ def test_signal_functions_take_nothing() -> None:
     assert ran == ["ticked"]
 
 
-def test_pubsub_failures_reach_on_failure_not_the_emitter() -> None:
+def test_failures_go_where_the_pubsub_dispatcher_says() -> None:
     """
-    Every pub/sub function should run, and each error go to on_failure.
+    Every pub/sub function should run, and each error go where the pub/sub dispatcher sends it.
 
-    Given: Two functions on an event, the first raising
+    Given: Events whose pub/sub dispatcher is a FanOut that records, and two functions on an
+        event, the first raising
     When: The event is emitted
-    Then: Both ran with the payload, on_failure got the event, function and error, and emit
-        returned None
+    Then: Both ran with the payload, the FanOut's on_failure got the event, function and error,
+        and emit returned None
     """
     # Arrange
     failures: list[tuple[Named, Callable[..., object], Exception]] = []
-    events = Events(on_failure=lambda event, fn, error: failures.append((event, fn, error)))
+
+    def report(event: Named, fn: Callable[..., object], error: Exception) -> None:
+        failures.append((event, fn, error))
+
+    events = Events(dispatchers={**SYNC_DISPATCHERS, PubSub: FanOut(report)})
     seen: list[_OrderPlaced] = []
     error = RuntimeError("the audit store is down")
     order = _OrderPlaced()
@@ -219,67 +230,6 @@ def test_pubsub_failures_reach_on_failure_not_the_emitter() -> None:
     assert seen == [order, order]
     assert failures == [(_PLACED, audit, error)]
     assert result is None
-
-
-def test_log_failures_logs_with_traceback(caplog: pytest.LogCaptureFixture) -> None:
-    """
-    log_failures should log each failure at ERROR on stratae.messaging, with its traceback.
-
-    Given: Events with the default on_failure, and a function that raises
-    When: Its event is emitted
-    Then: One ERROR record names the function and the event, and carries the error
-    """
-    # Arrange
-    events = Events()
-    error = RuntimeError("the audit store is down")
-
-    @events.handle(_TICK)
-    def audit() -> None:
-        raise error
-
-    # Act
-    with caplog.at_level(logging.ERROR, logger="stratae.messaging"):
-        events.emit(_TICK)
-
-    # Assert
-    [record] = caplog.records
-    assert record.name == "stratae.messaging"
-    assert record.levelno == logging.ERROR
-    assert record.getMessage() == f"{audit!r} failed handling 'tick'"
-    assert record.exc_info is not None
-    assert record.exc_info[1] is error
-
-
-def test_failing_on_failure_is_logged(caplog: pytest.LogCaptureFixture) -> None:
-    """
-    An on_failure that raises should be logged, and never reach the emitter.
-
-    Given: Events whose on_failure raises, and a function that raises
-    When: Its event is emitted
-    Then: emit returns, and the on_failure's own error is logged against it
-    """
-    # Arrange
-    broken = RuntimeError("the report channel is down")
-
-    def report(event: Named, fn: Callable[..., object], error: Exception) -> None:
-        raise broken
-
-    events = Events(on_failure=report)
-    error = RuntimeError("the audit store is down")
-
-    @events.handle(_TICK)
-    def audit() -> None:
-        raise error
-
-    # Act
-    with caplog.at_level(logging.ERROR, logger="stratae.messaging"):
-        events.emit(_TICK)
-
-    # Assert
-    [record] = caplog.records
-    assert record.getMessage() == f"{report!r} failed handling 'tick'"
-    assert record.exc_info is not None
-    assert record.exc_info[1] is broken
 
 
 def test_request_returns_its_reply() -> None:
@@ -426,17 +376,23 @@ async def test_async_events_removes_what_was_attached() -> None:
     assert ran == []
 
 
-async def test_async_pubsub_failures_reach_on_failure_not_the_emitter() -> None:
+async def test_async_failures_go_where_the_pubsub_dispatcher_says() -> None:
     """
-    On AsyncEvents, an async pub/sub function's error should go to on_failure.
+    On AsyncEvents, an async pub/sub function's error should go where the dispatcher sends it.
 
-    Given: Two async functions on a signal, the first raising
+    Given: AsyncEvents whose pub/sub dispatcher is an AsyncFanOut that records, and two async
+        functions on a signal, the first raising
     When: The signal is emitted
-    Then: Both ran, on_failure got the event, function and error, and emit returned None
+    Then: Both ran, the AsyncFanOut's on_failure got the event, function and error, and emit
+        returned None
     """
     # Arrange
     failures: list[tuple[Named, Callable[..., object], Exception]] = []
-    events = AsyncEvents(on_failure=lambda event, fn, error: failures.append((event, fn, error)))
+
+    def report(event: Named, fn: Callable[..., object], error: Exception) -> None:
+        failures.append((event, fn, error))
+
+    events = AsyncEvents(dispatchers={**ASYNC_DISPATCHERS, PubSub: AsyncFanOut(report)})
     ran: list[str] = []
     error = RuntimeError("the audit store is down")
 
