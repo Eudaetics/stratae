@@ -1,35 +1,4 @@
-"""
-Typed decorators that register a handler for an event.
-
-`handle(event)` returns a {py:class}`Handles` or an {py:class}`AsyncHandles`. Calling it with
-a function registers the function and returns it. Each is typed by its event. An event's handler
-takes the payload, and a signal's takes nothing. Either returns what the event's pattern takes.
-`Handles` takes sync functions only. `AsyncHandles` takes sync or async ones.
-
-````{example} Registering a handler
-```{code-block} python
-from stratae.messaging.event import pubsub
-from stratae.messaging.handling import Handles
-
-class OrderPlaced:
-    pass
-
-placed = pubsub(OrderPlaced)
-registered = []
-
-@Handles(placed, registered.append)
-def notify(order: OrderPlaced) -> None:
-    print("notified")
-
-print(registered == [notify])
-notify(OrderPlaced())
-```
-```{output}
-True
-notified
-```
-````
-"""
+"""Typed decorators that register a handler for an event."""
 
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
@@ -51,12 +20,7 @@ class Handles[E]:
     """Registers the function."""
 
     def __init__(self, event: E, register: Register, /) -> None:
-        """
-        Make a decorator for the event.
-
-        :param event: The event it registers for.
-        :param register: Registers the function.
-        """
+        """Make a decorator for the event."""
         object.__setattr__(self, "event", event)
         object.__setattr__(self, "register", register)
 
@@ -73,12 +37,7 @@ class Handles[E]:
         /,
     ) -> Callable[[], Result]: ...
     def __call__(self, fn: Callable[..., object], /) -> Callable[..., object]:
-        """
-        Register `fn` for the event.
-
-        :param fn: The handler.
-        :returns: `fn` itself.
-        """
+        """Register `fn` for the event."""
         self.register(fn)
         return fn
 
@@ -93,12 +52,7 @@ class AsyncHandles[E]:
     """Registers the function."""
 
     def __init__(self, event: E, register: Register, /) -> None:
-        """
-        Make a decorator for the event.
-
-        :param event: The event it registers for.
-        :param register: Registers the function.
-        """
+        """Make a decorator for the event."""
         object.__setattr__(self, "event", event)
         object.__setattr__(self, "register", register)
 
@@ -127,11 +81,6 @@ class AsyncHandles[E]:
         /,
     ) -> Callable[[], Result]: ...
     def __call__(self, fn: Callable[..., object], /) -> Callable[..., object]:
-        """
-        Register `fn` for the event.
-
-        :param fn: The handler.
-        :returns: `fn` itself.
-        """
+        """Register `fn` for the event."""
         self.register(fn)
         return fn
