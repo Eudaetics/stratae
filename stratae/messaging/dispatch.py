@@ -23,11 +23,11 @@ def log_failures(event: Named, receiver: Callable[..., object], error: Exception
 class Dispatcher(Protocol):
     """Runs an event's calls and returns what the emit returns."""
 
-    def __call__(
+    def __call__[Payload](
         self,
         event: Named,
-        calls: Mapping[Callable[..., object], Callable[[Any], Any]],
-        payload: Any,
+        calls: Mapping[Callable[[Payload], object], Callable[[Payload], Any]],
+        payload: Payload,
         /,
     ) -> Any:
         """Run the calls with the payload."""
@@ -37,11 +37,11 @@ class Dispatcher(Protocol):
 class AsyncDispatcher(Protocol):
     """Awaits an event's calls and returns what the emit returns."""
 
-    def __call__(
+    def __call__[Payload](
         self,
         event: Named,
-        calls: Mapping[Callable[..., object], Callable[[Any], Awaitable[Any]]],
-        payload: Any,
+        calls: Mapping[Callable[[Payload], object], Callable[[Payload], Awaitable[Any]]],
+        payload: Payload,
         /,
     ) -> Awaitable[Any]:
         """Await the calls with the payload."""
@@ -58,7 +58,7 @@ class FanOut:
     def __call__[Payload](
         self,
         event: Named,
-        calls: Mapping[Callable[..., object], Callable[[Payload], object]],
+        calls: Mapping[Callable[[Payload], object], Callable[[Payload], object]],
         payload: Payload,
         /,
     ) -> None:
@@ -80,7 +80,7 @@ class AsyncFanOut:
     async def __call__[Payload](
         self,
         event: Named,
-        calls: Mapping[Callable[..., object], Callable[[Payload], Awaitable[object]]],
+        calls: Mapping[Callable[[Payload], object], Callable[[Payload], Awaitable[object]]],
         payload: Payload,
         /,
     ) -> None:
@@ -94,7 +94,7 @@ class AsyncFanOut:
 
 def respond[Payload, Reply](
     event: Named,
-    calls: Mapping[Callable[..., object], Callable[[Payload], Reply]],
+    calls: Mapping[Callable[[Payload], object], Callable[[Payload], Reply]],
     payload: Payload,
     /,
 ) -> Reply:
@@ -104,7 +104,7 @@ def respond[Payload, Reply](
 
 async def respond_async[Payload, Reply](
     event: Named,
-    calls: Mapping[Callable[..., object], Callable[[Payload], Awaitable[Reply]]],
+    calls: Mapping[Callable[[Payload], object], Callable[[Payload], Awaitable[Reply]]],
     payload: Payload,
     /,
 ) -> Reply:
@@ -130,7 +130,7 @@ def _report(
         _logger.exception(_FAILED, on_failure, event.name)
 
 
-def _responder[C](event: Named, calls: Mapping[Callable[..., object], C], /) -> C:
+def _responder[Receiver, Call](event: Named, calls: Mapping[Receiver, Call], /) -> Call:
     """Return the one responder, refusing none or several."""
     if len(calls) == 1:
         return next(iter(calls.values()))

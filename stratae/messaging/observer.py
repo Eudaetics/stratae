@@ -27,11 +27,18 @@ class BaseEvents[Result, D]:
         self._dispatchers = dispatchers
         self._registry = Registry[Callable[..., object], Callable[..., Result]]()
 
-    def remove(self, event: Named, receiver: Callable[..., object], /) -> None:
+    def remove[Payload](
+        self,
+        event: Event[Payload, Pattern[Any, Any]],
+        receiver: Callable[[Payload], object],
+        /,
+    ) -> None:
         """Remove the receiver from the event, doing nothing if it isn't registered."""
         self._registry.unregister(event, receiver)
 
-    def handlers(self, event: Named, /) -> tuple[Callable[..., object], ...]:
+    def handlers[Payload](
+        self, event: Event[Payload, Pattern[Any, Any]], /
+    ) -> tuple[Callable[[Payload], object], ...]:
         """Return the receivers registered for the event."""
         return tuple(self._registry.calls(event))
 
@@ -109,7 +116,12 @@ class AsyncEvents(BaseEvents[Awaitable[object], AsyncDispatcher]):
         receiver: Callable[[Payload], Result],
         /,
     ) -> None: ...
-    def register(self, event: Named, receiver: Callable[..., object], /) -> None:
+    def register[Payload](
+        self,
+        event: Event[Payload, Pattern[Any, Any]],
+        receiver: Callable[[Payload], object],
+        /,
+    ) -> None:
         """Register the receiver for the event."""
         self._dispatcher(event)
         self._handled(event, receiver)

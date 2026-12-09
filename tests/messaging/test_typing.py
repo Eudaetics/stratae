@@ -29,6 +29,7 @@ This test suite verifies the following behaviors:
 - Handles and AsyncHandles take a handler of the event's payload returning what its pattern
   takes, and return it typed by the event. Handles refuses an async function, and AsyncHandles
   keeps one a coroutine function.
+- handlers lists receivers of the event's payload, and remove refuses a receiver of another.
 - register takes a receiver of the event's payload returning what its pattern takes, on Events
   and AsyncEvents; another payload, another reply, or a value from a pub/sub receiver is refused,
   and Events refuses an async receiver.
@@ -384,7 +385,7 @@ async def test_dispatchers_are_typed() -> None:
     Given: The built-in dispatchers and the default mappings
     When: Each is assigned to its protocol, and each is called
     Then: Pyright accepts each, a fan-out gives None, a respond its reply for a payload of its
-        call's type, and another payload is a type error
+        call's type, and another payload or a receiver of another payload is a type error
     """
     # Arrange
     placed = pubsub(_Order)
@@ -414,6 +415,7 @@ async def test_dispatchers_are_typed() -> None:
     assert_type(respond(priced, {price: price}, _PlaceOrder()), _Order)
     assert_type(await respond_async(priced, {answer: answer}, _PlaceOrder()), _Order)
     respond(priced, {price: price}, _Invoice())  # pyright: ignore[reportArgumentType]
+    FanOut()(placed, {price: log}, order)  # pyright: ignore[reportArgumentType]
     assert (len(sync), len(awaited)) == (2, 2)
 
 
@@ -563,6 +565,33 @@ def test_register_is_typed_against_the_event() -> None:
     with pytest.raises(TypeError, match="can't await"):
         events.register(priced, _quote_later)  # pyright: ignore[reportArgumentType]
     assert len(events.handlers(placed)) == 2
+
+
+def test_handlers_and_remove_are_typed_by_the_payload() -> None:
+    """
+    Listing and removing should be typed by the event's payload.
+
+    Given: A receiver of _Order registered for a pub/sub event of _Order, on Events and AsyncEvents
+    When: Its receivers are listed, and receivers are removed
+    Then: Each list is of receivers of _Order, and pyright refuses removing a receiver of another
+        payload
+    """
+    # Arrange
+    placed = pubsub(_Order)
+    events, async_events = Events(), AsyncEvents()
+    events.register(placed, _log)
+    async_events.register(placed, _log)
+
+    # Act
+    listed, awaited = events.handlers(placed), async_events.handlers(placed)
+    events.remove(placed, _quote)  # pyright: ignore[reportArgumentType]
+    async_events.remove(placed, _quote)  # pyright: ignore[reportArgumentType]
+    events.remove(placed, _log)
+
+    # Assert
+    assert_type(listed, tuple[Callable[[_Order], object], ...])
+    assert_type(awaited, tuple[Callable[[_Order], object], ...])
+    assert (listed, awaited, events.handlers(placed)) == ((_log,), (_log,), ())
 
 
 def test_emit_returns_what_the_pattern_emits() -> None:
