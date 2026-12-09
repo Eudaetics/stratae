@@ -5,7 +5,7 @@ This test suite verifies the following behaviors:
 
 - FanOut and AsyncFanOut give each call the payload.
 - FanOut and AsyncFanOut run every call in order, pass each failure to on_failure with its
-  event and function as it happens, and return None.
+  event and delivery as it happens, and return None.
 - on_failure is log_failures by default, which logs each failure at ERROR on stratae.messaging,
   with its traceback.
 - An on_failure that raises is logged against it, and the fan-out returns.
@@ -24,6 +24,7 @@ from collections.abc import Awaitable, Callable
 
 import pytest
 
+from stratae.messaging.delivery import AnyDelivery, Local
 from stratae.messaging.dispatch import (
     ASYNC_DISPATCHERS,
     SYNC_DISPATCHERS,
@@ -93,16 +94,16 @@ def _awaitable(call: Callable[[_Saved], None]) -> Callable[[_Saved], Awaitable[N
     return run
 
 
-def _keyed[C: Callable[..., object]](*calls: C) -> dict[Callable[..., object], C]:
-    """Key each call by itself, as the function it runs."""
-    return {call: call for call in calls}
+def _keyed[C: Callable[..., object]](*calls: C) -> dict[AnyDelivery, C]:
+    """Key each call by a local delivery of itself."""
+    return {Local(call): call for call in calls}
 
 
 def _awaited(
-    calls: dict[Callable[..., object], Callable[[_Saved], None]],
-) -> dict[Callable[..., object], Callable[[_Saved], Awaitable[None]]]:
-    """Make each call async, keyed by the same function."""
-    return {fn: _awaitable(call) for fn, call in calls.items()}
+    calls: dict[AnyDelivery, Callable[[_Saved], None]],
+) -> dict[AnyDelivery, Callable[[_Saved], Awaitable[None]]]:
+    """Make each call async, keyed by the same delivery."""
+    return {delivery: _awaitable(call) for delivery, call in calls.items()}
 
 
 async def test_fan_out_gives_each_call_the_payload() -> None:
@@ -140,18 +141,18 @@ async def test_fan_out_reports_each_failure_and_returns_none() -> None:
 
     Given: Four calls, the second and fourth raising
     When: FanOut and AsyncFanOut run them, each with an on_failure that records
-    Then: All four run in order, on_failure gets the event, function and error of each
+    Then: All four run in order, on_failure gets the event, delivery and error of each
         failure in order, and each returns None
     """
     # Arrange
     late, missing = ValueError("late"), KeyError("missing")
     ran: list[str] = []
-    failures: list[tuple[Named, Callable[..., object], Exception]] = []
+    failures: list[tuple[Named, AnyDelivery, Exception]] = []
     b, d = _raising(ran, "b", late), _raising(ran, "d", missing)
     calls = _keyed(_recording(ran, "a"), b, _recording(ran, "c"), d)
 
-    def record(event: Named, fn: Callable[..., object], error: Exception) -> None:
-        failures.append((event, fn, error))
+    def record(event: Named, delivery: AnyDelivery, error: Exception) -> None:
+        failures.append((event, delivery, error))
 
     # Act
     result = FanOut(record)(_SAVED, calls, _Saved())
@@ -159,7 +160,7 @@ async def test_fan_out_reports_each_failure_and_returns_none() -> None:
 
     # Assert
     assert ran == ["a", "b", "c", "d"] * 2
-    assert failures == [(_SAVED, b, late), (_SAVED, d, missing)] * 2
+    assert failures == [(_SAVED, Local(b), late), (_SAVED, Local(d), missing)] * 2
     assert result is None
     assert async_result is None
 
@@ -170,7 +171,7 @@ async def test_log_failures_logs_with_traceback(caplog: pytest.LogCaptureFixture
 
     Given: A call that raises
     When: FanOut and AsyncFanOut run it with their default on_failure
-    Then: Each logs one ERROR record naming the function and the event, carrying the error
+    Then: Each logs one ERROR record naming the delivery and the event, carrying the error
     """
     # Arrange
     error = RuntimeError("the audit store is down")
@@ -180,8 +181,8 @@ async def test_log_failures_logs_with_traceback(caplog: pytest.LogCaptureFixture
 
     # Act
     with caplog.at_level(logging.ERROR, logger="stratae.messaging"):
-        FanOut()(_SAVED, {audit: audit}, _Saved())
-        await AsyncFanOut()(_SAVED, {audit: _awaitable(audit)}, _Saved())
+        FanOut()(_SAVED, {Local(audit): audit}, _Saved())
+        await AsyncFanOut()(_SAVED, {Local(audit): _awaitable(audit)}, _Saved())
 
     # Assert
     assert FanOut().on_failure is log_failures
@@ -190,7 +191,7 @@ async def test_log_failures_logs_with_traceback(caplog: pytest.LogCaptureFixture
     for record in caplog.records:
         assert record.name == "stratae.messaging"
         assert record.levelno == logging.ERROR
-        assert record.getMessage() == f"{audit!r} failed handling 'saved'"
+        assert record.getMessage() == f"{Local(audit)!r} failed handling 'saved'"
         assert record.exc_info is not None
         assert record.exc_info[1] is error
 
@@ -206,7 +207,7 @@ async def test_failing_on_failure_is_logged(caplog: pytest.LogCaptureFixture) ->
     # Arrange
     broken = RuntimeError("the report channel is down")
 
-    def report(event: Named, fn: Callable[..., object], error: Exception) -> None:
+    def report(event: Named, delivery: AnyDelivery, error: Exception) -> None:
         raise broken
 
     down = RuntimeError("the audit store is down")
@@ -216,8 +217,8 @@ async def test_failing_on_failure_is_logged(caplog: pytest.LogCaptureFixture) ->
 
     # Act
     with caplog.at_level(logging.ERROR, logger="stratae.messaging"):
-        FanOut(report)(_SAVED, {audit: audit}, _Saved())
-        await AsyncFanOut(report)(_SAVED, {audit: _awaitable(audit)}, _Saved())
+        FanOut(report)(_SAVED, {Local(audit): audit}, _Saved())
+        await AsyncFanOut(report)(_SAVED, {Local(audit): _awaitable(audit)}, _Saved())
 
     # Assert
     assert len(caplog.records) == 2
@@ -293,8 +294,8 @@ async def test_respond_returns_the_one_reply() -> None:
         return 42
 
     # Act / Assert
-    assert respond(_PRICE, {price: price}, _Price()) == 42
-    assert await respond_async(_PRICE, {answer: answer}, _Price()) == 42
+    assert respond(_PRICE, {Local(price): price}, _Price()) == 42
+    assert await respond_async(_PRICE, {Local(answer): answer}, _Price()) == 42
 
 
 async def test_respond_gives_its_call_the_payload() -> None:
@@ -316,8 +317,8 @@ async def test_respond_gives_its_call_the_payload() -> None:
         return payload
 
     # Act / Assert
-    assert respond(_PRICE, {echo: echo}, asked) is asked
-    assert await respond_async(_PRICE, {echo_async: echo_async}, asked) is asked
+    assert respond(_PRICE, {Local(echo): echo}, asked) is asked
+    assert await respond_async(_PRICE, {Local(echo_async): echo_async}, asked) is asked
 
 
 async def test_respond_refuses_none_and_several() -> None:

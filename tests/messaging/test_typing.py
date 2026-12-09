@@ -427,11 +427,11 @@ async def test_dispatchers_are_typed() -> None:
     # Act / Assert
     assert_type(SYNC_DISPATCHERS, Mapping[type, Dispatcher])
     assert_type(ASYNC_DISPATCHERS, Mapping[type, AsyncDispatcher])
-    assert_type(FanOut()(placed, {log: log}, order), None)
-    assert_type(await AsyncFanOut()(placed, {nothing: nothing}, order), None)
-    assert_type(respond(priced, {price: price}, _PlaceOrder()), _Order)
-    assert_type(await respond_async(priced, {answer: answer}, _PlaceOrder()), _Order)
-    respond(priced, {price: price}, _Invoice())  # pyright: ignore[reportArgumentType]
+    assert_type(FanOut()(placed, {Local(log): log}, order), None)
+    assert_type(await AsyncFanOut()(placed, {Local(nothing): nothing}, order), None)
+    assert_type(respond(priced, {Local(price): price}, _PlaceOrder()), _Order)
+    assert_type(await respond_async(priced, {Local(answer): answer}, _PlaceOrder()), _Order)
+    respond(priced, {Local(price): price}, _Invoice())  # pyright: ignore[reportArgumentType]
     assert (len(sync), len(awaited)) == (2, 2)
 
 
