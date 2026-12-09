@@ -5,6 +5,7 @@ from functools import partial
 from typing import Any, overload
 
 from stratae.callables import awaitable, is_async_callable
+from stratae.messaging.binding import bind
 from stratae.messaging.dispatch import (
     ASYNC_DISPATCHERS,
     SYNC_DISPATCHERS,
@@ -64,6 +65,13 @@ class Events(BaseEvents[object, Dispatcher]):
         self._dispatcher(event)
         return Handles(event, partial(self._handled, event))
 
+    def emits[**Args, Payload, Result](
+        self, event: Event[Payload, Pattern[Result, Any]], /
+    ) -> Callable[[Callable[Args, Payload]], Callable[Args, Result]]:
+        """Return a decorator that binds a factory to the event."""
+        self._dispatcher(event)
+        return lambda factory: bind(event, self.emit, factory=factory)
+
     def register[Payload, Result](
         self,
         event: Event[Payload, Pattern[Any, Result]],
@@ -101,6 +109,16 @@ class AsyncEvents(BaseEvents[Awaitable[object], AsyncDispatcher]):
         """Return a decorator that registers a sync or async function for the event."""
         self._dispatcher(event)
         return AsyncHandles(event, partial(self._handled, event))
+
+    def emits[**Args, Payload, Result](
+        self, event: Event[Payload, Pattern[Result, Any]], /
+    ) -> Callable[
+        [Callable[Args, Payload] | Callable[Args, Awaitable[Payload]]],
+        Callable[Args, Coroutine[Any, Any, Result]],
+    ]:
+        """Return a decorator that binds a sync or async factory to the event."""
+        self._dispatcher(event)
+        return lambda factory: bind(event, self.emit, factory=factory)
 
     @overload
     def register[Payload, Result](
