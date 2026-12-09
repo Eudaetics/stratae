@@ -17,7 +17,7 @@ This test suite verifies the following behaviors:
 - PubSub is immediate unless given a mode, which may be a user's own, and a request is always
   immediate.
 - pubsub makes an event of the mode it's given.
-- The package exports the event and pattern names, and the observer, delivery and envelope
+- The package exports the event and pattern names, and the observer and envelope
   names.
 """
 
@@ -27,7 +27,7 @@ from types import NoneType
 import pytest
 
 import stratae.messaging
-from stratae.messaging import delivery, envelope, event, observer
+from stratae.messaging import envelope, event, observer
 from stratae.messaging.event import (
     Event,
     Immediate,
@@ -345,7 +345,7 @@ def test_the_package_exports_events_and_patterns() -> None:
     The package should export the names every user of events needs.
 
     Given: The stratae.messaging package
-    When: Its event and pattern names are read, then the observer, delivery and envelope names
+    When: Its event and pattern names are read, then the observer and envelope names
     Then: Each is the one its module defines
     """
     # Arrange
@@ -362,12 +362,11 @@ def test_the_package_exports_events_and_patterns() -> None:
 
     # Act / Assert
     assert sorted(stratae.messaging.__all__) == sorted(
-        (*names, "AsyncEvents", "Delivery", "Envelope", "EnvelopeFactory", "Events")
+        (*names, "AsyncEvents", "Envelope", "EnvelopeFactory", "Events")
     )
     for name in names:
         assert getattr(stratae.messaging, name) is getattr(event, name)
     assert stratae.messaging.Events is observer.Events
     assert stratae.messaging.AsyncEvents is observer.AsyncEvents
-    assert stratae.messaging.Delivery is delivery.Delivery
     assert stratae.messaging.Envelope is envelope.Envelope
     assert stratae.messaging.EnvelopeFactory is envelope.EnvelopeFactory

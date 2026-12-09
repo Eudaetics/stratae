@@ -5,8 +5,8 @@ Each `assert_type` checks an exact type. Each `# pyright: ignore[rule]` marks an
 error. Pyright runs over this file in strict mode with `reportUnnecessaryTypeIgnoreComment`, so
 a marked line that stops being an error fails the check. Every line also runs under pytest.
 
-Overloads: `AsyncHandles` has 2. `pubsub`, `request`, `Handles`, `Events.emit` and
-`AsyncEvents.emit` have none.
+Overloads: `AsyncHandles` and `AsyncEvents.register` have 2. `pubsub`, `request`, `Handles`,
+`Events.register`, `Events.emit` and `AsyncEvents.emit` have none.
 
 This test suite verifies the following behaviors:
 
@@ -24,12 +24,15 @@ This test suite verifies the following behaviors:
   Immediate.
 - Events are Named, so a registry holds every kind, and a registry gives a read-only map
   typed by its key and call, and lists its events as Named.
-- Local and a user's own class with no base meet Delivery, and each is AnyDelivery.
 - Each built-in dispatcher meets its protocol, a fan-out returns None, and a respond returns
   its call's reply.
 - Handles and AsyncHandles take a handler of the event's payload returning what its pattern
   takes, and return it typed by the event. Handles refuses an async function, and AsyncHandles
   keeps one a coroutine function.
+- handlers lists receivers of the event's payload, and remove refuses a receiver of another.
+- register takes a receiver of the event's payload returning what its pattern takes, on Events
+  and AsyncEvents; another payload, another reply, or a value from a pub/sub receiver is refused,
+  and Events refuses an async receiver.
 - Events.emit returns what the event's pattern emits: None for pub/sub, the reply for a
   request, and takes only the event's payload.
 - AsyncEvents.emit awaits to what the event's pattern emits, whether its functions are sync or
@@ -45,7 +48,6 @@ from typing import Any, assert_type
 import pytest
 
 from stratae.depends import inject
-from stratae.messaging.delivery import AnyDelivery, Delivery, Local
 from stratae.messaging.dispatch import (
     ASYNC_DISPATCHERS,
     SYNC_DISPATCHERS,
@@ -103,19 +105,29 @@ class _Scheduled:
         return "scheduled"
 
 
-@dataclass(frozen=True, slots=True)
-class _Printed:
-    """A user's own delivery: prepares a line, and sends it to a list."""
+def _log(order: _Order, /) -> None:
+    """Log an order."""
 
-    lines: list[str]
 
-    def prepare(self, received: _Order, /) -> str:
-        """Prepare the line for an order."""
-        return f"order {id(received)}"
+def _quote(order: _PlaceOrder, /) -> _SpecialOrder:
+    """Quote an order."""
+    return _SpecialOrder()
 
-    def send(self, operation: str, /) -> None:
-        """Send the line to the list."""
-        self.lines.append(operation)
+
+async def _quote_later(order: _PlaceOrder, /) -> _SpecialOrder:
+    """Quote an order, after yielding to the loop."""
+    await asyncio.sleep(0)
+    return _SpecialOrder()
+
+
+def _invoice(order: _PlaceOrder, /) -> _Invoice:
+    """Invoice an order: the wrong reply for a request of an order."""
+    return _Invoice()
+
+
+def _count(order: _Order, /) -> int:
+    """Count an order: a value pub/sub doesn't take."""
+    return 1
 
 
 def _takes_any_mode[Payload](
@@ -366,35 +378,6 @@ def test_events_are_named() -> None:
         unregistered["count"] = 5  # pyright: ignore[reportIndexIssue]
 
 
-def test_a_users_own_delivery_meets_the_protocol() -> None:
-    """
-    A delivery class of the user's own, with no base class, should meet Delivery.
-
-    Given: The user's own delivery, and a Local
-    When: Each is assigned to Delivery of what it takes, prepares and returns, and to the other's
-    Then: Pyright accepts its own, refuses the other, and each is AnyDelivery
-    """
-
-    # Arrange
-    def count(_order: _Order) -> int:
-        return 1
-
-    lines: list[str] = []
-
-    # Act
-    printed: Delivery[_Order, str, None] = _Printed(lines)
-    local: Delivery[_Order, _Order, int] = Local(count)
-    wrong: Delivery[_Order, _Order, int] = _Printed(lines)  # pyright: ignore[reportAssignmentType]
-    deliveries: tuple[AnyDelivery, ...] = (printed, local)
-
-    # Assert
-    assert_type(Local(count), Local[_Order, int])
-    printed.send(printed.prepare(_Order()))
-    assert len(lines) == 1
-    assert len(deliveries) == 2
-    assert wrong is not local
-
-
 async def test_dispatchers_are_typed() -> None:
     """
     Each built-in dispatcher should meet its protocol and keep its keys and reply types.
@@ -402,7 +385,7 @@ async def test_dispatchers_are_typed() -> None:
     Given: The built-in dispatchers and the default mappings
     When: Each is assigned to its protocol, and each is called
     Then: Pyright accepts each, a fan-out gives None, a respond its reply for a payload of its
-        call's type, and another payload is a type error
+        call's type, and another payload or a receiver of another payload is a type error
     """
     # Arrange
     placed = pubsub(_Order)
@@ -427,11 +410,12 @@ async def test_dispatchers_are_typed() -> None:
     # Act / Assert
     assert_type(SYNC_DISPATCHERS, Mapping[type, Dispatcher])
     assert_type(ASYNC_DISPATCHERS, Mapping[type, AsyncDispatcher])
-    assert_type(FanOut()(placed, {Local(log): log}, order), None)
-    assert_type(await AsyncFanOut()(placed, {Local(nothing): nothing}, order), None)
-    assert_type(respond(priced, {Local(price): price}, _PlaceOrder()), _Order)
-    assert_type(await respond_async(priced, {Local(answer): answer}, _PlaceOrder()), _Order)
-    respond(priced, {Local(price): price}, _Invoice())  # pyright: ignore[reportArgumentType]
+    assert_type(FanOut()(placed, {log: log}, order), None)
+    assert_type(await AsyncFanOut()(placed, {nothing: nothing}, order), None)
+    assert_type(respond(priced, {price: price}, _PlaceOrder()), _Order)
+    assert_type(await respond_async(priced, {answer: answer}, _PlaceOrder()), _Order)
+    respond(priced, {price: price}, _Invoice())  # pyright: ignore[reportArgumentType]
+    FanOut()(placed, {price: log}, order)  # pyright: ignore[reportArgumentType]
     assert (len(sync), len(awaited)) == (2, 2)
 
 
@@ -553,6 +537,61 @@ async def test_decorated_function_keeps_its_type() -> None:
     assert registered == [answered, awaited, answered, injected]
     assert (sync, async_, plain, through_inject) == (answered, awaited, answered, injected)
     assert isinstance(await through_inject(_PlaceOrder()), _SpecialOrder)
+
+
+def test_register_is_typed_against_the_event() -> None:
+    """
+    Registering should take a receiver of the event's payload returning what its pattern takes.
+
+    Given: A pub/sub event of _Order and a request of _PlaceOrder replying _Order
+    When: Receivers are registered on Events and AsyncEvents
+    Then: Pyright takes a receiver of the payload and a sync or async quote, and refuses another
+        payload, another reply, a count from a pub/sub receiver, and an async receiver on Events
+    """
+    # Arrange
+    placed = pubsub(_Order)
+    invoiced = pubsub(_Invoice)
+    priced = request(_PlaceOrder, reply=_Order)
+    events, async_events = Events(), AsyncEvents()
+
+    # Act / Assert
+    events.register(placed, _log)
+    events.register(priced, _quote)
+    async_events.register(placed, _log)
+    async_events.register(priced, _quote_later)
+    events.register(invoiced, _log)  # pyright: ignore[reportArgumentType]
+    events.register(placed, _count)  # pyright: ignore[reportArgumentType]
+    async_events.register(priced, _invoice)  # pyright: ignore[reportCallIssue, reportArgumentType]
+    with pytest.raises(TypeError, match="can't await"):
+        events.register(priced, _quote_later)  # pyright: ignore[reportArgumentType]
+    assert len(events.handlers(placed)) == 2
+
+
+def test_handlers_and_remove_are_typed_by_the_payload() -> None:
+    """
+    Listing and removing should be typed by the event's payload.
+
+    Given: A receiver of _Order registered for a pub/sub event of _Order, on Events and AsyncEvents
+    When: Its receivers are listed, and receivers are removed
+    Then: Each list is of receivers of _Order, and pyright refuses removing a receiver of another
+        payload
+    """
+    # Arrange
+    placed = pubsub(_Order)
+    events, async_events = Events(), AsyncEvents()
+    events.register(placed, _log)
+    async_events.register(placed, _log)
+
+    # Act
+    listed, awaited = events.handlers(placed), async_events.handlers(placed)
+    events.remove(placed, _quote)  # pyright: ignore[reportArgumentType]
+    async_events.remove(placed, _quote)  # pyright: ignore[reportArgumentType]
+    events.remove(placed, _log)
+
+    # Assert
+    assert_type(listed, tuple[Callable[[_Order], object], ...])
+    assert_type(awaited, tuple[Callable[[_Order], object], ...])
+    assert (listed, awaited, events.handlers(placed)) == ((_log,), (_log,), ())
 
 
 def test_emit_returns_what_the_pattern_emits() -> None:
