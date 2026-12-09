@@ -19,8 +19,8 @@ This test suite verifies the following behaviors:
 - A request returns its responder's reply, and a responder's error reaches the emitter.
 - An event that isn't immediate is refused when it's handled and when it's emitted, on Events
   and on AsyncEvents.
-- A pattern with no dispatcher is refused when it's handled and when it's emitted, on Events
-  and on AsyncEvents.
+- A pattern with no dispatcher is refused when it's handled, bound with emits, and emitted, on
+  Events and on AsyncEvents.
 - AsyncEvents awaits sync and async functions alike, one at a time in the order they were
   handled, and lists and removes them.
 - On AsyncEvents, an async pub/sub function's error goes with its receiver where the pub/sub
@@ -417,6 +417,24 @@ async def test_pattern_with_no_dispatcher_is_refused(kind: type[Events | AsyncEv
         events.handle(lint)
     with pytest.raises(TypeError, match=refusal):
         await _emitted(events, lint, _Lint())
+
+
+@_KINDS
+def test_emits_refuses_a_pattern_with_no_dispatcher(kind: type[Events | AsyncEvents]) -> None:
+    """
+    A pattern with no dispatcher should be refused when emits is called for it.
+
+    Given: An event of a pattern the default dispatchers don't hold
+    When: emits is called for it
+    Then: A TypeError says where a dispatcher goes
+    """
+    # Arrange
+    events = kind()
+    lint = Event("lint", _Lint, _Gather())
+
+    # Act / Assert
+    with pytest.raises(TypeError, match=r"^no dispatcher for '_Gather' events like 'lint'; "):
+        events.emits(lint)
 
 
 async def test_sync_and_async_functions_are_both_awaited() -> None:

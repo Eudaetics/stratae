@@ -11,6 +11,8 @@ This test suite verifies the following behaviors:
 - A bound function shows the factory's parameters and the event's reply type, or one payload
   parameter named after the event with no factory.
 - An async factory bound to a sync emit is refused when it's bound.
+- A factory decorated with Events.emits emits through Events.
+- A sync or async factory decorated with AsyncEvents.emits emits through AsyncEvents.
 """
 
 import asyncio
@@ -185,3 +187,55 @@ def test_an_async_factory_on_a_sync_emit_is_refused() -> None:
     assert str(caught.value) == (
         f"a sync emitter needs a sync factory; bind an async emitter to use {_placed_later!r}"
     )
+
+
+def test_emits_binds_through_events() -> None:
+    """
+    A factory decorated with Events.emits should emit through Events.
+
+    Given: A responder of a request on Events, and a factory decorated with emits for it
+    When: The decorated function is called
+    Then: It returns the responder's reply
+    """
+    # Arrange
+    events = Events()
+    events.register(_PLACE, lambda asked: asked.order_id * 10)
+
+    @events.emits(_PLACE)
+    def place(order_id: int) -> _PlaceOrder:
+        return _PlaceOrder(order_id)
+
+    # Act
+    reply = place(4)
+
+    # Assert
+    assert reply == 40
+
+
+async def test_emits_binds_through_async_events() -> None:
+    """
+    A sync or async factory decorated with AsyncEvents.emits should emit through AsyncEvents.
+
+    Given: A responder of a request on AsyncEvents, and a sync and an async factory decorated
+        with emits for it
+    When: Each decorated function is awaited
+    Then: Each returns the responder's reply
+    """
+    # Arrange
+    events = AsyncEvents()
+    events.register(_PLACE, lambda asked: asked.order_id * 10)
+
+    @events.emits(_PLACE)
+    def place(order_id: int) -> _PlaceOrder:
+        return _PlaceOrder(order_id)
+
+    @events.emits(_PLACE)
+    async def place_later(order_id: int) -> _PlaceOrder:
+        await asyncio.sleep(0)
+        return _PlaceOrder(order_id)
+
+    # Act
+    replies = (await place(4), await place_later(5))
+
+    # Assert
+    assert replies == (40, 50)

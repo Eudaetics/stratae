@@ -6,7 +6,7 @@ error. Pyright runs over this file in strict mode with `reportUnnecessaryTypeIgn
 a marked line that stops being an error fails the check. Every line also runs under pytest.
 
 Overloads: `bind` has 3. `AsyncHandles` and `AsyncEvents.register` have 2. `pubsub`, `request`,
-`Handles`, `Events.register`, `Events.emit` and `AsyncEvents.emit` have none.
+`Handles`, `Events.register`, `Events.emit`, `AsyncEvents.emit` and both `emits` have none.
 
 This test suite verifies the following behaviors:
 
@@ -38,6 +38,10 @@ This test suite verifies the following behaviors:
 - bind gives a function typed by the event and factory: it takes the payload or the factory's
   parameters, returns the event's reply, or a coroutine of it with an async emit; an async factory
   needs an async emit, and a wrong argument is refused.
+- Events.emits types the decorated function by the factory's parameters and the event's reply,
+  and refuses a factory of another payload, and an async factory.
+- AsyncEvents.emits types a decorated sync or async factory as returning a coroutine of the
+  event's reply.
 - AsyncEvents.emit awaits to what the event's pattern emits, whether its functions are sync or
   async, and takes only the event's payload.
 """
@@ -718,3 +722,64 @@ async def test_bind_is_typed_by_the_event_and_factory() -> None:
     assert isinstance(await built_later(1), _SpecialOrder)
     plain(_Invoice())  # pyright: ignore[reportArgumentType]
     built("one")  # pyright: ignore[reportArgumentType]
+
+
+def test_events_emits_is_typed_by_the_factory_and_reply() -> None:
+    """
+    A function decorated with Events.emits should be typed by its factory and the event's reply.
+
+    Given: A request of _PlaceOrder replying _Order, on Events
+    When: Factories are decorated with emits for it
+    Then: A sync factory of the payload gives a function of its parameters returning the reply;
+        a factory of another payload, and an async factory, are refused
+    """
+    # Arrange
+    priced = request(_PlaceOrder, reply=_Order)
+    events = Events()
+
+    def placing(count: int, /) -> _PlaceOrder:
+        return _PlaceOrder()
+
+    async def placing_later(count: int, /) -> _PlaceOrder:
+        await asyncio.sleep(0)
+        return _PlaceOrder()
+
+    def invoicing(count: int, /) -> _Invoice:
+        return _Invoice()
+
+    # Act
+    built = events.emits(priced)(placing)
+    events.emits(priced)(invoicing)  # pyright: ignore[reportArgumentType]
+    with pytest.raises(TypeError):
+        events.emits(priced)(placing_later)  # pyright: ignore[reportArgumentType]
+
+    # Assert
+    assert_type(built, Callable[[int], _Order])
+
+
+def test_async_events_emits_is_typed_by_the_factory_and_reply() -> None:
+    """
+    A function decorated with AsyncEvents.emits should return a coroutine of the event's reply.
+
+    Given: A request of _PlaceOrder replying _Order, on AsyncEvents
+    When: A sync and an async factory are decorated with emits for it
+    Then: Each gives a function of the factory's parameters returning a coroutine of the reply
+    """
+    # Arrange
+    priced = request(_PlaceOrder, reply=_Order)
+    events = AsyncEvents()
+
+    def placing(count: int, /) -> _PlaceOrder:
+        return _PlaceOrder()
+
+    async def placing_later(count: int, /) -> _PlaceOrder:
+        await asyncio.sleep(0)
+        return _PlaceOrder()
+
+    # Act
+    built = events.emits(priced)(placing)
+    built_later = events.emits(priced)(placing_later)
+
+    # Assert
+    assert_type(built, Callable[[int], Coroutine[Any, Any, _Order]])
+    assert_type(built_later, Callable[[int], Coroutine[Any, Any, _Order]])
