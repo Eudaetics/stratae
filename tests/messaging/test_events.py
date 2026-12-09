@@ -17,8 +17,6 @@ This test suite verifies the following behaviors:
 - Every pub/sub function runs; each error goes with its receiver where the pub/sub dispatcher
   sends it, never to the emitter, and emit returns None.
 - A request returns its responder's reply, and a responder's error reaches the emitter.
-- An event that isn't immediate is refused when it's handled and when it's emitted, on Events
-  and on AsyncEvents.
 - A pattern with no dispatcher is refused when it's handled, bound with emits, and emitted, on
   Events and on AsyncEvents.
 - AsyncEvents awaits sync and async functions alike, one at a time in the order they were
@@ -37,9 +35,7 @@ import pytest
 from stratae.messaging import (
     AsyncEvents,
     Events,
-    Immediate,
     PubSub,
-    Transactional,
     pubsub,
     request,
 )
@@ -84,10 +80,6 @@ class _Gather:
     @property
     def local_only(self) -> bool:
         return True
-
-    @property
-    def mode(self) -> Immediate:
-        return Immediate()
 
     def returned(self, result: int, /) -> None:
         pass
@@ -372,30 +364,6 @@ def test_request_returns_its_reply() -> None:
     # Assert
     assert reply == 42
     assert caught.value is error
-
-
-@_KINDS
-async def test_transactional_event_is_refused(kind: type[Events | AsyncEvents]) -> None:
-    """
-    An event that isn't immediate should be refused when it's handled and when it's emitted.
-
-    Given: A transactional event
-    When: It's handled, then emitted
-    Then: Each raises a TypeError saying only immediate events are delivered
-    """
-    # Arrange
-    events = kind()
-    stored = pubsub(_OrderPlaced, name="orders.placed", mode=Transactional())
-    refusal = (
-        r"^Events and AsyncEvents deliver immediate events only, "
-        r"and 'orders\.placed' is transactional$"
-    )
-
-    # Act / Assert
-    with pytest.raises(TypeError, match=refusal):
-        events.handle(stored)
-    with pytest.raises(TypeError, match=refusal):
-        await _emitted(events, stored, _OrderPlaced())
 
 
 @_KINDS

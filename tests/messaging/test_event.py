@@ -13,15 +13,11 @@ This test suite verifies the following behaviors:
 - Events are equal and hash alike when built from the same parts, and frozen.
 - Events print as the parts they were made from.
 - takes takes a payload of the event.
-- Immediate and Transactional are delivery modes, labelled by name, and frozen values.
-- PubSub is immediate unless given a mode, which may be a user's own, and a request is always
-  immediate.
-- pubsub makes an event of the mode it's given.
 - The package exports the event and pattern names, and the observer, binding and envelope
   names.
 """
 
-from dataclasses import FrozenInstanceError, dataclass
+from dataclasses import FrozenInstanceError
 from types import NoneType
 
 import pytest
@@ -30,10 +26,8 @@ import stratae.messaging
 from stratae.messaging import binding, envelope, event, observer
 from stratae.messaging.event import (
     Event,
-    Immediate,
     PubSub,
     Request,
-    Transactional,
     pubsub,
     request,
 )
@@ -49,16 +43,6 @@ class _Invoice:
 
 class _OrderPlaced:
     """A payload."""
-
-
-@dataclass(frozen=True, slots=True)
-class _Scheduled:
-    """A user's own delivery mode."""
-
-    @property
-    def label(self) -> str:
-        """How the mode reads."""
-        return "scheduled"
 
 
 def test_request_emits_its_reply() -> None:
@@ -238,15 +222,15 @@ def test_events_print_as_made() -> None:
     """
     An event should print as the parts it was made from.
 
-    Given: A transactional event of _OrderPlaced
+    Given: A pub/sub event of _OrderPlaced
     When: It's printed with repr
     Then: It shows its name, payload type's name and pattern
     """
     # Arrange
-    placed = pubsub(_OrderPlaced, name="orders.placed", mode=Transactional())
+    placed = pubsub(_OrderPlaced, name="orders.placed")
 
     # Act / Assert
-    assert repr(placed) == "Event('orders.placed', _OrderPlaced, PubSub(mode=Transactional()))"
+    assert repr(placed) == "Event('orders.placed', _OrderPlaced, PubSub())"
 
 
 def test_takes_takes_a_payload() -> None:
@@ -261,85 +245,6 @@ def test_takes_takes_a_payload() -> None:
     assert pubsub(_OrderPlaced).takes(_OrderPlaced()) is None
 
 
-def test_modes_are_labelled_values() -> None:
-    """
-    Immediate and Transactional should be labelled by name and equal by value.
-
-    Given: Each mode, twice
-    When: Their labels are read and they're compared
-    Then: Each reads its name and equals its own kind only
-    """
-    # Arrange
-    immediate, other_immediate = Immediate(), Immediate()
-    transactional, other_transactional = Transactional(), Transactional()
-
-    # Act / Assert
-    assert (immediate.label, transactional.label) == ("immediate", "transactional")
-    assert immediate == other_immediate
-    assert hash(immediate) == hash(other_immediate)
-    assert transactional == other_transactional
-    assert immediate != transactional
-
-
-def test_pubsub_is_immediate_unless_given_a_mode() -> None:
-    """
-    PubSub should be immediate when made without a mode, and hold the mode it's given.
-
-    Given: PubSub made without a mode, and with each mode
-    When: Their modes are read and they're compared
-    Then: Without one it's Immediate, and patterns of different modes aren't equal
-    """
-    # Arrange
-    plain = PubSub()
-    transactional = PubSub(Transactional())
-
-    # Act / Assert
-    assert plain.mode == Immediate()
-    assert plain == PubSub(Immediate())
-    assert transactional.mode == Transactional()
-    assert plain != transactional
-
-
-def test_pubsub_takes_a_users_own_mode() -> None:
-    """
-    PubSub should hold a mode of the user's own.
-
-    Given: A user's own mode
-    When: PubSub is made with it
-    Then: It holds that mode
-    """
-    # Act / Assert
-    assert PubSub(_Scheduled()).mode.label == "scheduled"
-
-
-def test_a_request_is_immediate() -> None:
-    """
-    A request should always be delivered at once.
-
-    Given: A request with and without a reply
-    When: Their modes are read
-    Then: Each is Immediate
-    """
-    # Act / Assert
-    assert Request(reply=_Order).mode == Immediate()
-    assert Request().mode == Immediate()
-
-
-def test_pubsub_makes_an_event_of_its_mode() -> None:
-    """
-    Pubsub given a mode should make an event of a PubSub of that mode.
-
-    Given: A payload type
-    When: pubsub is called with it and Transactional
-    Then: The event holds a transactional PubSub
-    """
-    # Act
-    placed = pubsub(_OrderPlaced, mode=Transactional())
-
-    # Assert
-    assert placed == Event("_OrderPlaced", _OrderPlaced, PubSub(Transactional()))
-
-
 def test_the_package_exports_events_and_patterns() -> None:
     """
     The package should export the names every user of events needs.
@@ -350,12 +255,9 @@ def test_the_package_exports_events_and_patterns() -> None:
     """
     # Arrange
     names = (
-        "DeliveryMode",
         "Event",
-        "Immediate",
         "PubSub",
         "Request",
-        "Transactional",
         "pubsub",
         "request",
     )
