@@ -1,5 +1,6 @@
 """Messaging: indirection by event."""
 
+from stratae.messaging.binding import bind
 from stratae.messaging.envelope import Envelope, EnvelopeFactory
 from stratae.messaging.event import (
     DeliveryMode,
@@ -24,6 +25,7 @@ __all__ = [
     "PubSub",
     "Request",
     "Transactional",
+    "bind",
     "pubsub",
     "request",
 ]
