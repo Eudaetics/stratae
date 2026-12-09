@@ -6,18 +6,19 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Protocol
 
+from stratae.messaging.delivery import AnyDelivery
 from stratae.messaging.errors import MultipleRespondersError, NoResponderError
 from stratae.messaging.event import Named, PubSub, Request
 
-type OnFailure = Callable[[Named, Callable[..., object], Exception], None]
-"""Told of each call that raised while a pub/sub event was dispatched."""
+type OnFailure = Callable[[Named, AnyDelivery, Exception], None]
+"""Told of each delivery whose call raised while a pub/sub event was dispatched."""
 
 _logger = logging.getLogger("stratae.messaging")
 
 
-def log_failures(event: Named, fn: Callable[..., object], error: Exception, /) -> None:
-    """Log a function's failure at `ERROR`, with its traceback."""
-    _logger.error("%r failed handling %r", fn, event.name, exc_info=error)
+def log_failures(event: Named, delivery: AnyDelivery, error: Exception, /) -> None:
+    """Log a delivery's failure at `ERROR`, with its traceback."""
+    _logger.error(_FAILED, delivery, event.name, exc_info=error)
 
 
 class Dispatcher(Protocol):
@@ -26,7 +27,7 @@ class Dispatcher(Protocol):
     def __call__(
         self,
         event: Named,
-        calls: Mapping[Callable[..., object], Callable[[Any], Any]],
+        calls: Mapping[AnyDelivery, Callable[[Any], Any]],
         payload: Any,
         /,
     ) -> Any:
@@ -40,7 +41,7 @@ class AsyncDispatcher(Protocol):
     def __call__(
         self,
         event: Named,
-        calls: Mapping[Callable[..., object], Callable[[Any], Awaitable[Any]]],
+        calls: Mapping[AnyDelivery, Callable[[Any], Awaitable[Any]]],
         payload: Any,
         /,
     ) -> Awaitable[Any]:
@@ -58,16 +59,16 @@ class FanOut:
     def __call__[Payload](
         self,
         event: Named,
-        calls: Mapping[Callable[..., object], Callable[[Payload], object]],
+        calls: Mapping[AnyDelivery, Callable[[Payload], object]],
         payload: Payload,
         /,
     ) -> None:
         """Run every call with the payload, in order."""
-        for fn, call in calls.items():
+        for delivery, call in calls.items():
             try:
                 call(payload)
             except Exception as error:
-                _report(self.on_failure, event, fn, error)
+                _report(self.on_failure, event, delivery, error)
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,21 +81,21 @@ class AsyncFanOut:
     async def __call__[Payload](
         self,
         event: Named,
-        calls: Mapping[Callable[..., object], Callable[[Payload], Awaitable[object]]],
+        calls: Mapping[AnyDelivery, Callable[[Payload], Awaitable[object]]],
         payload: Payload,
         /,
     ) -> None:
         """Await every call with the payload in order, each before starting the next."""
-        for fn, call in calls.items():
+        for delivery, call in calls.items():
             try:
                 await call(payload)
             except Exception as error:
-                _report(self.on_failure, event, fn, error)
+                _report(self.on_failure, event, delivery, error)
 
 
 def respond[Payload, Reply](
     event: Named,
-    calls: Mapping[Callable[..., object], Callable[[Payload], Reply]],
+    calls: Mapping[AnyDelivery, Callable[[Payload], Reply]],
     payload: Payload,
     /,
 ) -> Reply:
@@ -104,7 +105,7 @@ def respond[Payload, Reply](
 
 async def respond_async[Payload, Reply](
     event: Named,
-    calls: Mapping[Callable[..., object], Callable[[Payload], Awaitable[Reply]]],
+    calls: Mapping[AnyDelivery, Callable[[Payload], Awaitable[Reply]]],
     payload: Payload,
     /,
 ) -> Reply:
@@ -121,16 +122,16 @@ def dispatcher_for[D](dispatchers: Mapping[type, D], event: Named, pattern: obje
 
 
 def _report(
-    on_failure: OnFailure, event: Named, fn: Callable[..., object], error: Exception, /
+    on_failure: OnFailure, event: Named, delivery: AnyDelivery, error: Exception, /
 ) -> None:
     """Tell `on_failure` of the failure, logging an error it raises against it."""
     try:
-        on_failure(event, fn, error)
-    except Exception as failed:
-        log_failures(event, on_failure, failed)
+        on_failure(event, delivery, error)
+    except Exception:
+        _logger.exception(_FAILED, on_failure, event.name)
 
 
-def _responder[C](event: Named, calls: Mapping[Callable[..., object], C], /) -> C:
+def _responder[C](event: Named, calls: Mapping[AnyDelivery, C], /) -> C:
     """Return the one responder, refusing none or several."""
     if len(calls) == 1:
         return next(iter(calls.values()))
@@ -147,6 +148,7 @@ ASYNC_DISPATCHERS: Mapping[type, AsyncDispatcher] = MappingProxyType(
 )
 """The built-in async dispatchers, by pattern type."""
 
+_FAILED = "%r failed handling %r"
 _NO_RESPONDER = "no responder attached to request {!r}"
 _RESPONDERS = "request {!r} has {} responders; exactly one is required"
 _NO_DISPATCHER = "no dispatcher for {!r} events like {!r}; give one in dispatchers="
