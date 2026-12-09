@@ -5,8 +5,8 @@ Each `assert_type` checks an exact type. Each `# pyright: ignore[rule]` marks an
 error. Pyright runs over this file in strict mode with `reportUnnecessaryTypeIgnoreComment`, so
 a marked line that stops being an error fails the check. Every line also runs under pytest.
 
-Overloads: `AsyncHandles` and `AsyncEvents.register` have 2. `pubsub`, `request`, `Handles`,
-`Events.register`, `Events.emit` and `AsyncEvents.emit` have none.
+Overloads: `bind` has 3. `AsyncHandles` and `AsyncEvents.register` have 2. `pubsub`, `request`,
+`Handles`, `Events.register`, `Events.emit` and `AsyncEvents.emit` have none.
 
 This test suite verifies the following behaviors:
 
@@ -35,6 +35,9 @@ This test suite verifies the following behaviors:
   and Events refuses an async receiver.
 - Events.emit returns what the event's pattern emits: None for pub/sub, the reply for a
   request, and takes only the event's payload.
+- bind gives a function typed by the event and factory: it takes the payload or the factory's
+  parameters, returns the event's reply, or a coroutine of it with an async emit; an async factory
+  needs an async emit, and a wrong argument is refused.
 - AsyncEvents.emit awaits to what the event's pattern emits, whether its functions are sync or
   async, and takes only the event's payload.
 """
@@ -42,12 +45,13 @@ This test suite verifies the following behaviors:
 import asyncio
 from collections.abc import Callable, Coroutine, Mapping
 from dataclasses import dataclass
-from types import NoneType
+from types import CoroutineType, NoneType
 from typing import Any, assert_type
 
 import pytest
 
 from stratae.depends import inject
+from stratae.messaging.binding import bind
 from stratae.messaging.dispatch import (
     ASYNC_DISPATCHERS,
     SYNC_DISPATCHERS,
@@ -668,3 +672,49 @@ async def test_async_emit_returns_what_the_pattern_emits() -> None:
     assert_type(reply, _Order)
     assert_type(count, int)
     await events.emit(placed, _Invoice())  # pyright: ignore[reportArgumentType]
+
+
+async def test_bind_is_typed_by_the_event_and_factory() -> None:
+    """
+    A bound function should be typed by its event, its emit and its factory.
+
+    Given: A request of _PlaceOrder replying _Order, on Events and AsyncEvents
+    When: It's bound with and without sync and async factories
+    Then: Each takes the payload or the factory's parameters and returns the reply, or a coroutine
+        of it with AsyncEvents; an async factory with Events, and a wrong argument, are refused
+    """
+    # Arrange
+    priced = request(_PlaceOrder, reply=_Order)
+    events, async_events = Events(), AsyncEvents()
+    events.register(priced, _quote)
+    async_events.register(priced, _quote_later)
+
+    def placing(count: int, /) -> _PlaceOrder:
+        return _PlaceOrder()
+
+    async def placing_later(count: int, /) -> _PlaceOrder:
+        await asyncio.sleep(0)
+        return _PlaceOrder()
+
+    # Act
+    plain = bind(priced, events.emit)
+    awaited = bind(priced, async_events.emit)
+    built = bind(priced, events.emit, factory=placing)
+    built_awaited = bind(priced, async_events.emit, factory=placing)
+    built_later = bind(priced, async_events.emit, factory=placing_later)
+    with pytest.raises(TypeError, match="sync emitter"):
+        bind(priced, events.emit, factory=placing_later)  # pyright: ignore[reportCallIssue, reportArgumentType]
+
+    # Assert
+    assert_type(plain, Callable[[_PlaceOrder], _Order])
+    assert_type(awaited, Callable[[_PlaceOrder], CoroutineType[Any, Any, _Order]])
+    assert_type(built, Callable[[int], _Order])
+    assert_type(built_awaited, Callable[[int], CoroutineType[Any, Any, _Order]])
+    assert_type(built_later, Callable[[int], Coroutine[Any, Any, _Order]])
+    assert isinstance(plain(_PlaceOrder()), _SpecialOrder)
+    assert isinstance(await awaited(_PlaceOrder()), _SpecialOrder)
+    assert isinstance(built(1), _SpecialOrder)
+    assert isinstance(await built_awaited(1), _SpecialOrder)
+    assert isinstance(await built_later(1), _SpecialOrder)
+    plain(_Invoice())  # pyright: ignore[reportArgumentType]
+    built("one")  # pyright: ignore[reportArgumentType]
