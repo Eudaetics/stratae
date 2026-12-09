@@ -1,11 +1,10 @@
 """Register receivers for events, and run them when an event is emitted."""
 
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from functools import partial
-from typing import Any
+from typing import Any, overload
 
 from stratae.callables import awaitable, is_async_callable
-from stratae.messaging.delivery import AnyDelivery, Local
 from stratae.messaging.dispatch import (
     ASYNC_DISPATCHERS,
     SYNC_DISPATCHERS,
@@ -23,19 +22,17 @@ class BaseEvents[Result, D]:
 
     __slots__ = ("_dispatchers", "_registry")
 
-    _default_dispatchers: Mapping[type, D]
+    def __init__(self, *, dispatchers: Mapping[type, D]) -> None:
+        """Make an empty set of receivers, dispatched by the pattern's type."""
+        self._dispatchers = dispatchers
+        self._registry = Registry[Callable[..., object], Callable[..., Result]]()
 
-    def __init__(self, *, dispatchers: Mapping[type, D] | None = None) -> None:
-        """Make an empty set of receivers."""
-        self._dispatchers = self._default_dispatchers if dispatchers is None else dispatchers
-        self._registry = Registry[AnyDelivery, Callable[..., Result]]()
+    def remove(self, event: Named, receiver: Callable[..., object], /) -> None:
+        """Remove the receiver from the event, doing nothing if it isn't registered."""
+        self._registry.unregister(event, receiver)
 
-    def remove(self, event: Named, delivery: AnyDelivery, /) -> None:
-        """Remove the delivery from the event, doing nothing if it isn't registered."""
-        self._registry.unregister(event, delivery)
-
-    def handlers(self, event: Named, /) -> tuple[AnyDelivery, ...]:
-        """Return the deliveries registered for the event."""
+    def handlers(self, event: Named, /) -> tuple[Callable[..., object], ...]:
+        """Return the receivers registered for the event."""
         return tuple(self._registry.calls(event))
 
     def _dispatcher(self, event: Named, /) -> D:
@@ -51,12 +48,24 @@ class Events(BaseEvents[object, Dispatcher]):
 
     __slots__ = ()
 
-    _default_dispatchers = SYNC_DISPATCHERS
+    def __init__(self, *, dispatchers: Mapping[type, Dispatcher] = SYNC_DISPATCHERS) -> None:
+        """Make an empty set of receivers, dispatched by the pattern's type."""
+        super().__init__(dispatchers=dispatchers)
 
     def handle[E: Named](self, event: E, /) -> Handles[E]:
         """Return a decorator that registers a function for the event."""
         self._dispatcher(event)
-        return Handles(event, partial(self._register, event))
+        return Handles(event, partial(self._handled, event))
+
+    def register[Payload, Result](
+        self,
+        event: Event[Payload, Pattern[Any, Result]],
+        receiver: Callable[[Payload], Result],
+        /,
+    ) -> None:
+        """Register the receiver for the event."""
+        self._dispatcher(event)
+        self._handled(event, receiver)
 
     def emit[Payload, Result](
         self, event: Event[Payload, Pattern[Result, Any]], payload: Payload, /
@@ -65,11 +74,11 @@ class Events(BaseEvents[object, Dispatcher]):
         dispatch = self._dispatcher(event)
         return dispatch(event, self._registry.calls(event), payload)
 
-    def _register(self, event: Named, fn: Callable[..., object], /) -> None:
-        """Register the function as a local delivery, refusing an async one."""
-        if is_async_callable(fn):
-            raise TypeError(_ASYNC.format(fn))
-        self._registry.register(event, Local(fn), fn)
+    def _handled(self, event: Named, receiver: Callable[..., object], /) -> None:
+        """Register the receiver as its own call, refusing an async one."""
+        if is_async_callable(receiver):
+            raise TypeError(_ASYNC.format(receiver))
+        self._registry.register(event, receiver, receiver)
 
 
 class AsyncEvents(BaseEvents[Awaitable[object], AsyncDispatcher]):
@@ -77,12 +86,33 @@ class AsyncEvents(BaseEvents[Awaitable[object], AsyncDispatcher]):
 
     __slots__ = ()
 
-    _default_dispatchers = ASYNC_DISPATCHERS
+    def __init__(self, *, dispatchers: Mapping[type, AsyncDispatcher] = ASYNC_DISPATCHERS) -> None:
+        """Make an empty set of receivers, dispatched by the pattern's type."""
+        super().__init__(dispatchers=dispatchers)
 
     def handle[E: Named](self, event: E, /) -> AsyncHandles[E]:
         """Return a decorator that registers a sync or async function for the event."""
         self._dispatcher(event)
-        return AsyncHandles(event, partial(self._register, event))
+        return AsyncHandles(event, partial(self._handled, event))
+
+    @overload
+    def register[Payload, Result](
+        self,
+        event: Event[Payload, Pattern[Any, Result]],
+        receiver: Callable[[Payload], Coroutine[Any, Any, Result]],
+        /,
+    ) -> None: ...
+    @overload
+    def register[Payload, Result](
+        self,
+        event: Event[Payload, Pattern[Any, Result]],
+        receiver: Callable[[Payload], Result],
+        /,
+    ) -> None: ...
+    def register(self, event: Named, receiver: Callable[..., object], /) -> None:
+        """Register the receiver for the event."""
+        self._dispatcher(event)
+        self._handled(event, receiver)
 
     async def emit[Payload, Result](
         self, event: Event[Payload, Pattern[Result, Any]], payload: Payload, /
@@ -91,9 +121,9 @@ class AsyncEvents(BaseEvents[Awaitable[object], AsyncDispatcher]):
         dispatch = self._dispatcher(event)
         return await dispatch(event, self._registry.calls(event), payload)
 
-    def _register(self, event: Named, fn: Callable[..., object], /) -> None:
-        """Register the function as a local delivery, with an awaitable call if it's sync."""
-        self._registry.register(event, Local(fn), awaitable(fn))
+    def _handled(self, event: Named, receiver: Callable[..., object], /) -> None:
+        """Register the receiver, awaitable if it's sync."""
+        self._registry.register(event, receiver, awaitable(receiver))
 
 
 _NOT_IMMEDIATE = "Events and AsyncEvents deliver immediate events only, and {!r} is {}"

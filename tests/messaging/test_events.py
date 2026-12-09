@@ -3,16 +3,18 @@ Unit tests for Events and AsyncEvents.
 
 This test suite verifies the following behaviors:
 
-- Handled functions are registered as local deliveries in order, listed in that order, and
-  removed by delivery; removing a delivery that isn't registered does nothing.
+- Handled functions are registered in order, listed in that order, and removed; removing a
+  function that isn't registered does nothing.
 - The same function handled twice for one event is refused by the registry, on Events and on
   AsyncEvents.
 - An async def function is refused when it's handled.
+- A registered receiver is given the payload when its event is emitted, on Events and
+  AsyncEvents, sync or async; Events refuses an async one.
 - An event of an empty payload type is named after it, and its functions are given the payload
   emitted.
-- An emit gives its dispatcher the registered calls, keyed by delivery, as they're held, and
+- An emit gives its dispatcher the registered calls, keyed by receiver, as they're held, and
   the payload.
-- Every pub/sub function runs; each error goes with its delivery where the pub/sub dispatcher
+- Every pub/sub function runs; each error goes with its receiver where the pub/sub dispatcher
   sends it, never to the emitter, and emit returns None.
 - A request returns its responder's reply, and a responder's error reaches the emitter.
 - An event that isn't immediate is refused when it's handled and when it's emitted, on Events
@@ -20,8 +22,8 @@ This test suite verifies the following behaviors:
 - A pattern with no dispatcher is refused when it's handled and when it's emitted, on Events
   and on AsyncEvents.
 - AsyncEvents awaits sync and async functions alike, one at a time in the order they were
-  handled, and lists and removes their local deliveries.
-- On AsyncEvents, an async pub/sub function's error goes with its delivery where the pub/sub
+  handled, and lists and removes them.
+- On AsyncEvents, an async pub/sub function's error goes with its receiver where the pub/sub
   dispatcher sends it, and an async responder's reply is returned.
 """
 
@@ -41,7 +43,6 @@ from stratae.messaging import (
     pubsub,
     request,
 )
-from stratae.messaging.delivery import AnyDelivery, Local
 from stratae.messaging.dispatch import ASYNC_DISPATCHERS, SYNC_DISPATCHERS, AsyncFanOut, FanOut
 from stratae.messaging.errors import DuplicateError
 from stratae.messaging.event import Event, Named, Pattern
@@ -106,10 +107,10 @@ async def _emitted[Payload](
 
 def test_handle_list_remove() -> None:
     """
-    Handled functions should be listed as local deliveries in order, and removed by delivery.
+    Handled functions should be listed in order, and removed.
 
     Given: Three functions handled for one event
-    When: The middle one's delivery is removed, then a delivery that was never registered
+    When: The middle one is removed, then a function that was never registered
     Then: The list was in the order they were handled, and the rest keep theirs
     """
     # Arrange
@@ -122,15 +123,15 @@ def test_handle_list_remove() -> None:
 
     for fn in (first, second, third):
         events.handle(_PLACED)(fn)
-    before = events.handlers(_PLACED)
+    listed = events.handlers(_PLACED)
 
     # Act
-    events.remove(_PLACED, Local(second))
-    events.remove(_PLACED, Local(stranger))
+    events.remove(_PLACED, second)
+    events.remove(_PLACED, stranger)
 
     # Assert
-    assert before == (Local(first), Local(second), Local(third))
-    assert events.handlers(_PLACED) == (Local(first), Local(third))
+    assert listed == (first, second, third)
+    assert events.handlers(_PLACED) == (first, third)
 
 
 @_KINDS
@@ -140,7 +141,7 @@ def test_handling_twice_is_refused(kind: type[Events | AsyncEvents]) -> None:
 
     Given: A function handled for an event
     When: It's handled again
-    Then: The registry's DuplicateError names its delivery and the event
+    Then: The registry's DuplicateError names the function and the event
     """
     # Arrange
     events = kind()
@@ -154,8 +155,8 @@ def test_handling_twice_is_refused(kind: type[Events | AsyncEvents]) -> None:
         events.handle(_PLACED)(notify)
 
     # Assert
-    assert str(caught.value) == f"{Local(notify)!r} is already registered for '_OrderPlaced'"
-    assert events.handlers(_PLACED) == (Local(notify),)
+    assert str(caught.value) == f"{notify!r} is already registered for '_OrderPlaced'"
+    assert events.handlers(_PLACED) == (notify,)
 
 
 def test_async_function_is_refused() -> None:
@@ -182,6 +183,63 @@ def test_async_function_is_refused() -> None:
         f"Events runs functions synchronously and can't await {priced_later!r}; use AsyncEvents"
     )
     assert events.handlers(_PLACE) == ()
+
+
+def test_an_async_receiver_registered_on_events_is_refused() -> None:
+    """
+    An async receiver should be refused on Events when it's registered.
+
+    Given: An async def receiver
+    When: It's registered on Events
+    Then: A TypeError says Events can't await it, and nothing is registered
+    """
+    # Arrange
+    events = Events()
+
+    async def record_later(order: _OrderPlaced, /) -> None:
+        await asyncio.sleep(0)
+
+    # Act
+    with pytest.raises(TypeError) as caught:
+        events.register(_PLACED, record_later)  # pyright: ignore[reportArgumentType]
+
+    # Assert
+    assert str(caught.value) == (
+        f"Events runs functions synchronously and can't await {record_later!r}; use AsyncEvents"
+    )
+    assert events.handlers(_PLACED) == ()
+
+
+async def test_registered_receivers_run_when_the_event_is_emitted() -> None:
+    """
+    A registered receiver should be given the payload when its event is emitted.
+
+    Given: A sync receiver registered on Events and on AsyncEvents, and an async one registered
+        on AsyncEvents
+    When: The event is emitted on each
+    Then: Each was given the order, and each is listed as registered
+    """
+    # Arrange
+    received: list[_OrderPlaced] = []
+    order = _OrderPlaced()
+    events, async_events = Events(), AsyncEvents()
+
+    async def record_later(order: _OrderPlaced, /) -> None:
+        await asyncio.sleep(0)
+        received.append(order)
+
+    events.register(_PLACED, received.append)
+    async_events.register(_PLACED, received.append)
+    async_events.register(_PLACED, record_later)
+
+    # Act
+    events.emit(_PLACED, order)
+    await async_events.emit(_PLACED, order)
+
+    # Assert
+    assert received == [order] * 3
+    assert events.handlers(_PLACED) == (received.append,)
+    assert async_events.handlers(_PLACED) == (received.append, record_later)
 
 
 def test_an_empty_payload_is_an_event() -> None:
@@ -215,15 +273,15 @@ def test_an_emit_passes_the_registered_calls() -> None:
 
     Given: Events whose pub/sub dispatcher records what it's given, and one function
     When: The event is emitted twice
-    Then: Each time the dispatcher got the same map of the function's delivery, and that emit's
+    Then: Each time the dispatcher got the same map of the function, and that emit's
         payload
     """
     # Arrange
-    given: list[tuple[Mapping[AnyDelivery, Callable[[Any], object]], object]] = []
+    given: list[tuple[Mapping[Callable[..., object], Callable[[Any], object]], object]] = []
 
     def record(
         event: Named,
-        calls: Mapping[AnyDelivery, Callable[[Any], object]],
+        calls: Mapping[Callable[..., object], Callable[[Any], object]],
         payload: Any,
         /,
     ) -> None:
@@ -242,7 +300,7 @@ def test_an_emit_passes_the_registered_calls() -> None:
     # Assert
     (calls, first_given), (again, second_given) = given
     assert calls is again
-    assert dict(calls) == {Local(audit): audit}
+    assert dict(calls) == {audit: audit}
     assert (first_given, second_given) == (first, second)
 
 
@@ -254,13 +312,13 @@ def test_failures_go_where_the_pubsub_dispatcher_says() -> None:
         event, the first raising
     When: The event is emitted
     Then: Both ran with the payload, the FanOut's on_failure got the event, the function's
-        delivery and the error, and emit returned None
+        function and the error, and emit returned None
     """
     # Arrange
-    failures: list[tuple[Named, AnyDelivery, Exception]] = []
+    failures: list[tuple[Named, Callable[..., object], Exception]] = []
 
-    def report(event: Named, delivery: AnyDelivery, error: Exception) -> None:
-        failures.append((event, delivery, error))
+    def report(event: Named, receiver: Callable[..., object], error: Exception) -> None:
+        failures.append((event, receiver, error))
 
     events = Events(dispatchers={**SYNC_DISPATCHERS, PubSub: FanOut(report)})
     seen: list[_OrderPlaced] = []
@@ -281,7 +339,7 @@ def test_failures_go_where_the_pubsub_dispatcher_says() -> None:
 
     # Assert
     assert seen == [order, order]
-    assert failures == [(_PLACED, Local(audit), error)]
+    assert failures == [(_PLACED, audit, error)]
     assert result is None
 
 
@@ -367,7 +425,7 @@ async def test_sync_and_async_functions_are_both_awaited() -> None:
 
     Given: A sync, an async and a sync function handled for one event
     When: The event is emitted
-    Then: Each ran with the payload in the order handled, and each is listed as its delivery
+    Then: Each ran with the payload in the order handled, and each is listed
     """
     # Arrange
     events = AsyncEvents()
@@ -392,16 +450,16 @@ async def test_sync_and_async_functions_are_both_awaited() -> None:
 
     # Assert
     assert ran == [("first", order), ("second", order), ("third", order)]
-    assert events.handlers(_PLACED) == (Local(first), Local(second), Local(third))
+    assert events.handlers(_PLACED) == (first, second, third)
     assert result is None
 
 
 async def test_async_events_removes_what_was_registered() -> None:
     """
-    AsyncEvents should remove a handled function by its local delivery.
+    AsyncEvents should remove a handled function.
 
     Given: A sync and an async function handled for an event of an empty payload
-    When: Each one's delivery is removed, then one that was never registered
+    When: Each one is removed, then one that was never registered
     Then: Nothing is listed, and emitting runs nothing
     """
     # Arrange
@@ -421,7 +479,7 @@ async def test_async_events_removes_what_was_registered() -> None:
 
     # Act
     for fn in (ticked, counted, stranger):
-        events.remove(_TICK, Local(fn))
+        events.remove(_TICK, fn)
     await events.emit(_TICK, _Tick())
 
     # Assert
@@ -436,14 +494,14 @@ async def test_async_failures_go_where_the_pubsub_dispatcher_says() -> None:
     Given: AsyncEvents whose pub/sub dispatcher is an AsyncFanOut that records, and two async
         functions on an event of an empty payload, the first raising
     When: The event is emitted
-    Then: Both ran, the AsyncFanOut's on_failure got the event, the function's delivery and the
+    Then: Both ran, the AsyncFanOut's on_failure got the event, the function and the
         error, and emit returned None
     """
     # Arrange
-    failures: list[tuple[Named, AnyDelivery, Exception]] = []
+    failures: list[tuple[Named, Callable[..., object], Exception]] = []
 
-    def report(event: Named, delivery: AnyDelivery, error: Exception) -> None:
-        failures.append((event, delivery, error))
+    def report(event: Named, receiver: Callable[..., object], error: Exception) -> None:
+        failures.append((event, receiver, error))
 
     events = AsyncEvents(dispatchers={**ASYNC_DISPATCHERS, PubSub: AsyncFanOut(report)})
     ran: list[str] = []
@@ -465,7 +523,7 @@ async def test_async_failures_go_where_the_pubsub_dispatcher_says() -> None:
 
     # Assert
     assert ran == ["audit", "notify"]
-    assert failures == [(_TICK, Local(audit), error)]
+    assert failures == [(_TICK, audit, error)]
     assert result is None
 
 
