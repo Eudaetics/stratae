@@ -39,7 +39,7 @@ from stratae.messaging.errors import (
     MultipleRespondersError,
     NoResponderError,
 )
-from stratae.messaging.event import Event, Immediate, Named, PubSub, Request, pubsub, request
+from stratae.messaging.event import Event, Named, PubSub, Request, pubsub, request
 
 
 class _Saved:
@@ -58,7 +58,7 @@ _SAVED = pubsub(_Saved, name="saved")
 _PRICE = request(_Price, name="price", reply=int)
 
 
-class _LoudPubSub(PubSub[Immediate]):
+class _LoudPubSub(PubSub):
     """A pub/sub subclass, which inherits no dispatcher."""
 
     __slots__ = ()

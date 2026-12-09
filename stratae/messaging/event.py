@@ -5,35 +5,6 @@ from types import NoneType
 from typing import Any, Protocol
 
 
-class DeliveryMode(Protocol):
-    """How an event's messages are delivered: what a delivery mode value meets."""
-
-    @property
-    def label(self) -> str:
-        """How the mode reads, such as in a printed route."""
-        ...
-
-
-@dataclass(frozen=True, slots=True)
-class Immediate:
-    """Delivered at once, when emitted."""
-
-    @property
-    def label(self) -> str:
-        """How the mode reads: `immediate`."""
-        return "immediate"
-
-
-@dataclass(frozen=True, slots=True)
-class Transactional:
-    """Delivered only after the emitter's transaction commits, and never if it rolls back."""
-
-    @property
-    def label(self) -> str:
-        """How the mode reads: `transactional`."""
-        return "transactional"
-
-
 class Pattern[Emits, Result](Protocol):
     """How the results of an event's attached functions combine: what a pattern value meets."""
 
@@ -52,26 +23,14 @@ class Pattern[Emits, Result](Protocol):
         """Whether only functions in this process can handle it, so it can't be routed."""
         ...
 
-    @property
-    def mode(self) -> DeliveryMode:
-        """How its events are delivered."""
-        ...
-
     def returned(self, result: Result, /) -> None:
         """Take what an attached function returns."""
         ...
 
 
-@dataclass(frozen=True, slots=True, init=False)
-class PubSub[Mode: DeliveryMode = Immediate]:
+@dataclass(frozen=True, slots=True)
+class PubSub:
     """Every attached function runs, returning nothing, and emitting returns nothing."""
-
-    mode: Mode
-    """How its events are delivered: {py:class}`Immediate` if none is given."""
-
-    def __init__(self, mode: Mode = Immediate()) -> None:
-        """Make a pub/sub pattern."""
-        object.__setattr__(self, "mode", mode)
 
     @property
     def emits(self) -> type[None]:
@@ -118,11 +77,6 @@ class Request[Reply = None]:
         """Whether it can only be handled in this process: no."""
         return False
 
-    @property
-    def mode(self) -> Immediate:
-        """How its events are delivered: at once, as its caller waits for the reply."""
-        return Immediate()
-
     def returned(self, result: Reply, /) -> None:
         """Take what the responder returns: the reply."""
 
@@ -166,11 +120,11 @@ class Event[Payload, Pat: Pattern[Any, Any]]:
         return f"Event({self.name!r}, {self.payload.__name__}, {self.pattern!r})"
 
 
-def pubsub[Payload, Mode: DeliveryMode = Immediate](
-    payload: type[Payload], /, *, name: str | None = None, mode: Mode = Immediate()
-) -> Event[Payload, PubSub[Mode]]:
+def pubsub[Payload](
+    payload: type[Payload], /, *, name: str | None = None
+) -> Event[Payload, PubSub]:
     """Make a pub/sub event."""
-    return Event(name or payload.__name__, payload, PubSub(mode))
+    return Event(name or payload.__name__, payload, PubSub())
 
 
 def request[Payload, Reply = None](

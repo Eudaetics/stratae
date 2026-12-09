@@ -13,7 +13,7 @@ from stratae.messaging.dispatch import (
     Dispatcher,
     dispatcher_for,
 )
-from stratae.messaging.event import Event, Immediate, Named, Pattern
+from stratae.messaging.event import Event, Named, Pattern
 from stratae.messaging.handling import AsyncHandles, Handles
 from stratae.messaging.registry import Registry
 
@@ -43,13 +43,6 @@ class BaseEvents[Result, D]:
         """Return the receivers registered for the event."""
         return tuple(self._registry.calls(event))
 
-    def _dispatcher(self, event: Named, /) -> D:
-        """Return the event's dispatcher, refusing an event that isn't immediate."""
-        mode = event.pattern.mode
-        if type(mode) is not Immediate:
-            raise TypeError(_NOT_IMMEDIATE.format(event.name, mode.label))
-        return dispatcher_for(self._dispatchers, event, event.pattern)
-
 
 class Events(BaseEvents[object, Dispatcher]):
     """Receivers registered for events, run synchronously when an event is emitted."""
@@ -62,14 +55,14 @@ class Events(BaseEvents[object, Dispatcher]):
 
     def handle[E: Named](self, event: E, /) -> Handles[E]:
         """Return a decorator that registers a function for the event."""
-        self._dispatcher(event)
+        dispatcher_for(self._dispatchers, event, event.pattern)
         return Handles(event, partial(self._handled, event))
 
     def emits[**Args, Payload, Result](
         self, event: Event[Payload, Pattern[Result, Any]], /
     ) -> Callable[[Callable[Args, Payload]], Callable[Args, Result]]:
         """Return a decorator that binds a factory to the event."""
-        self._dispatcher(event)
+        dispatcher_for(self._dispatchers, event, event.pattern)
         return lambda factory: bind(event, self.emit, factory=factory)
 
     def register[Payload, Result](
@@ -79,14 +72,14 @@ class Events(BaseEvents[object, Dispatcher]):
         /,
     ) -> None:
         """Register the receiver for the event."""
-        self._dispatcher(event)
+        dispatcher_for(self._dispatchers, event, event.pattern)
         self._handled(event, receiver)
 
     def emit[Payload, Result](
         self, event: Event[Payload, Pattern[Result, Any]], payload: Payload, /
     ) -> Result:
         """Run every receiver registered for the event, as its pattern says."""
-        dispatch = self._dispatcher(event)
+        dispatch = dispatcher_for(self._dispatchers, event, event.pattern)
         return dispatch(event, self._registry.calls(event), payload)
 
     def _handled(self, event: Named, receiver: Callable[..., object], /) -> None:
@@ -107,7 +100,7 @@ class AsyncEvents(BaseEvents[Awaitable[object], AsyncDispatcher]):
 
     def handle[E: Named](self, event: E, /) -> AsyncHandles[E]:
         """Return a decorator that registers a sync or async function for the event."""
-        self._dispatcher(event)
+        dispatcher_for(self._dispatchers, event, event.pattern)
         return AsyncHandles(event, partial(self._handled, event))
 
     def emits[**Args, Payload, Result](
@@ -117,7 +110,7 @@ class AsyncEvents(BaseEvents[Awaitable[object], AsyncDispatcher]):
         Callable[Args, Coroutine[Any, Any, Result]],
     ]:
         """Return a decorator that binds a sync or async factory to the event."""
-        self._dispatcher(event)
+        dispatcher_for(self._dispatchers, event, event.pattern)
         return lambda factory: bind(event, self.emit, factory=factory)
 
     @overload
@@ -141,14 +134,14 @@ class AsyncEvents(BaseEvents[Awaitable[object], AsyncDispatcher]):
         /,
     ) -> None:
         """Register the receiver for the event."""
-        self._dispatcher(event)
+        dispatcher_for(self._dispatchers, event, event.pattern)
         self._handled(event, receiver)
 
     async def emit[Payload, Result](
         self, event: Event[Payload, Pattern[Result, Any]], payload: Payload, /
     ) -> Result:
         """Await every receiver registered for the event, as its pattern says."""
-        dispatch = self._dispatcher(event)
+        dispatch = dispatcher_for(self._dispatchers, event, event.pattern)
         return await dispatch(event, self._registry.calls(event), payload)
 
     def _handled(self, event: Named, receiver: Callable[..., object], /) -> None:
@@ -156,5 +149,4 @@ class AsyncEvents(BaseEvents[Awaitable[object], AsyncDispatcher]):
         self._registry.register(event, receiver, awaitable(receiver))
 
 
-_NOT_IMMEDIATE = "Events and AsyncEvents deliver immediate events only, and {!r} is {}"
 _ASYNC = "Events runs functions synchronously and can't await {!r}; use AsyncEvents"
