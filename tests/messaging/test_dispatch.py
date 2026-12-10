@@ -15,19 +15,31 @@ This test suite verifies the following behaviors:
 - respond and respond_async refuse no calls and several calls before calling anything, with
   errors that are MessagingErrors and LookupErrors.
 - dispatcher_for finds a dispatcher by the pattern's exact type, and refuses a type it lacks.
-- The default dispatcher mappings hold pub/sub and request, and are read-only.
+- The default dispatcher mappings hold pub/sub wrapped in AfterCommit or AsyncAfterCommit, and
+  request, and are read-only.
+- AfterCommit and AsyncAfterCommit dispatch now with no transaction open, returning the
+  wrapped dispatcher's result.
+- With a transaction open, they run nothing until it commits, return None, then run the
+  dispatch with the event, calls and payload of the emit; a transaction that raises runs
+  nothing.
+- AfterCommit holds in an async transaction too; AsyncAfterCommit refuses a sync one.
 """
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
+from typing import Any
 
 import pytest
 
 from stratae.messaging.dispatch import (
     ASYNC_DISPATCHERS,
     SYNC_DISPATCHERS,
+    AfterCommit,
+    AsyncAfterCommit,
+    AsyncDispatcher,
     AsyncFanOut,
+    Dispatcher,
     FanOut,
     dispatcher_for,
     log_failures,
@@ -40,6 +52,7 @@ from stratae.messaging.errors import (
     NoResponderError,
 )
 from stratae.messaging.event import Event, Named, PubSub, Request, pubsub, request
+from stratae.messaging.transactions import async_transaction, transaction
 
 
 class _Saved:
@@ -364,7 +377,7 @@ def test_dispatcher_lookup_is_exact() -> None:
     refusal = r"^no dispatcher for '_LoudPubSub' events like 'lint'; give one in dispatchers=$"
 
     # Act / Assert
-    assert dispatcher_for(SYNC_DISPATCHERS, _SAVED, PubSub()) == FanOut()
+    assert dispatcher_for(SYNC_DISPATCHERS, _SAVED, PubSub()) == AfterCommit(FanOut())
     assert dispatcher_for(SYNC_DISPATCHERS, _PRICE, Request(int)) is respond
     with pytest.raises(TypeError, match=refusal):
         dispatcher_for(SYNC_DISPATCHERS, loud, loud.pattern)
@@ -379,9 +392,294 @@ def test_default_dispatchers_cover_pubsub_and_request_and_are_read_only() -> Non
     Then: Each maps PubSub and Request to its dispatchers, and a write raises TypeError
     """
     # Act / Assert
-    assert dict(SYNC_DISPATCHERS) == {PubSub: FanOut(), Request: respond}
-    assert dict(ASYNC_DISPATCHERS) == {PubSub: AsyncFanOut(), Request: respond_async}
+    assert dict(SYNC_DISPATCHERS) == {PubSub: AfterCommit(FanOut()), Request: respond}
+    assert dict(ASYNC_DISPATCHERS) == {
+        PubSub: AsyncAfterCommit(AsyncFanOut()),
+        Request: respond_async,
+    }
     with pytest.raises(TypeError, match="does not support item assignment"):
         SYNC_DISPATCHERS[_LoudPubSub] = FanOut()  # pyright: ignore[reportIndexIssue]
     with pytest.raises(TypeError, match="does not support item assignment"):
         ASYNC_DISPATCHERS[_LoudPubSub] = AsyncFanOut()  # pyright: ignore[reportIndexIssue]
+
+
+class _Failed(Exception):
+    """Raised inside a transaction's block to end it in an error."""
+
+
+def _dispatching(ran: list[tuple[object, ...]], /) -> Dispatcher:
+    """Make a dispatcher that records what it's given and returns "dispatched"."""
+
+    def dispatch[Payload](
+        event: Named,
+        calls: Mapping[Callable[[Payload], object], Callable[[Payload], Any]],
+        payload: Payload,
+        /,
+    ) -> str:
+        ran.append((event, calls, payload))
+        return "dispatched"
+
+    return dispatch
+
+
+def _async_dispatching(ran: list[tuple[object, ...]], /) -> AsyncDispatcher:
+    """Make an async dispatcher that records what it's given and returns "dispatched"."""
+
+    async def dispatch[Payload](
+        event: Named,
+        calls: Mapping[Callable[[Payload], object], Callable[[Payload], Awaitable[Any]]],
+        payload: Payload,
+        /,
+    ) -> str:
+        await asyncio.sleep(0)
+        ran.append((event, calls, payload))
+        return "dispatched"
+
+    return dispatch
+
+
+def _hold_then_fail(dispatch: Dispatcher, /) -> None:
+    """Dispatch inside a transaction, then raise."""
+    with transaction():
+        dispatch(_SAVED, {}, _Saved())
+        raise _Failed
+
+
+async def _async_hold_then_fail(dispatch: AsyncDispatcher, /) -> None:
+    """Dispatch inside an async transaction, then raise."""
+    async with async_transaction():
+        await dispatch(_SAVED, {}, _Saved())
+        raise _Failed
+
+
+def test_after_commit_dispatches_now_with_no_transaction() -> None:
+    """
+    AfterCommit should dispatch now when no transaction is open.
+
+    Given: A dispatcher wrapped with AfterCommit, and no transaction open
+    When: It's called
+    Then: It returns the wrapped dispatcher's result
+    """
+    # Arrange
+    dispatch = AfterCommit(_dispatching([]))
+
+    # Act / Assert
+    assert dispatch(_SAVED, {}, _Saved()) == "dispatched"
+
+
+async def test_async_after_commit_dispatches_now_with_no_transaction() -> None:
+    """
+    AsyncAfterCommit should dispatch now when no transaction is open.
+
+    Given: An async dispatcher wrapped with AsyncAfterCommit, and no transaction open
+    When: It's awaited
+    Then: It returns the wrapped dispatcher's result
+    """
+    # Arrange
+    dispatch = AsyncAfterCommit(_async_dispatching([]))
+
+    # Act / Assert
+    assert await dispatch(_SAVED, {}, _Saved()) == "dispatched"
+
+
+def test_after_commit_runs_nothing_while_the_transaction_is_open() -> None:
+    """
+    AfterCommit should run nothing while the transaction is open.
+
+    Given: A dispatcher wrapped with AfterCommit, and a transaction open
+    When: It's called inside the block
+    Then: The wrapped dispatcher hasn't run by the end of the block
+    """
+    # Arrange
+    ran: list[tuple[object, ...]] = []
+    dispatch = AfterCommit(_dispatching(ran))
+
+    # Act
+    with transaction():
+        dispatch(_SAVED, {}, _Saved())
+        inside = list(ran)
+
+    # Assert
+    assert inside == []
+
+
+async def test_async_after_commit_runs_nothing_while_the_transaction_is_open() -> None:
+    """
+    AsyncAfterCommit should run nothing while the transaction is open.
+
+    Given: An async dispatcher wrapped with AsyncAfterCommit, and an async transaction open
+    When: It's awaited inside the block
+    Then: The wrapped dispatcher hasn't run by the end of the block
+    """
+    # Arrange
+    ran: list[tuple[object, ...]] = []
+    dispatch = AsyncAfterCommit(_async_dispatching(ran))
+
+    # Act
+    async with async_transaction():
+        await dispatch(_SAVED, {}, _Saved())
+        inside = list(ran)
+
+    # Assert
+    assert inside == []
+
+
+def test_after_commit_dispatches_when_the_transaction_commits() -> None:
+    """
+    AfterCommit should dispatch what the emit gave it once the transaction commits.
+
+    Given: A dispatcher wrapped with AfterCommit, called inside a transaction
+    When: The block ends without error
+    Then: The wrapped dispatcher ran once, with the event, calls and payload it was given
+    """
+    # Arrange
+    ran: list[tuple[object, ...]] = []
+    dispatch = AfterCommit(_dispatching(ran))
+    calls = _keyed(_recording([], "a"))
+    saved = _Saved()
+
+    # Act
+    with transaction():
+        dispatch(_SAVED, calls, saved)
+
+    # Assert
+    assert ran == [(_SAVED, calls, saved)]
+
+
+async def test_async_after_commit_dispatches_when_the_transaction_commits() -> None:
+    """
+    AsyncAfterCommit should dispatch what the emit gave it once the transaction commits.
+
+    Given: An async dispatcher wrapped with AsyncAfterCommit, awaited inside a transaction
+    When: The block ends without error
+    Then: The wrapped dispatcher ran once, with the event, calls and payload it was given
+    """
+    # Arrange
+    ran: list[tuple[object, ...]] = []
+    dispatch = AsyncAfterCommit(_async_dispatching(ran))
+    calls = _awaited(_keyed(_recording([], "a")))
+    saved = _Saved()
+
+    # Act
+    async with async_transaction():
+        await dispatch(_SAVED, calls, saved)
+
+    # Assert
+    assert ran == [(_SAVED, calls, saved)]
+
+
+def test_after_commit_dispatches_nothing_when_the_transaction_raises() -> None:
+    """
+    AfterCommit should dispatch nothing when the transaction raises.
+
+    Given: A dispatcher wrapped with AfterCommit, called inside a transaction
+    When: The block raises
+    Then: The wrapped dispatcher never ran
+    """
+    # Arrange
+    ran: list[tuple[object, ...]] = []
+
+    # Act
+    with pytest.raises(_Failed):
+        _hold_then_fail(AfterCommit(_dispatching(ran)))
+
+    # Assert
+    assert ran == []
+
+
+async def test_async_after_commit_dispatches_nothing_when_the_transaction_raises() -> None:
+    """
+    AsyncAfterCommit should dispatch nothing when the transaction raises.
+
+    Given: An async dispatcher wrapped with AsyncAfterCommit, awaited inside a transaction
+    When: The block raises
+    Then: The wrapped dispatcher never ran
+    """
+    # Arrange
+    ran: list[tuple[object, ...]] = []
+
+    # Act
+    with pytest.raises(_Failed):
+        await _async_hold_then_fail(AsyncAfterCommit(_async_dispatching(ran)))
+
+    # Assert
+    assert ran == []
+
+
+def test_after_commit_returns_none_when_it_holds() -> None:
+    """
+    AfterCommit should return None when it holds the dispatch.
+
+    Given: A dispatcher wrapped with AfterCommit, and a transaction open
+    When: It's called inside the block
+    Then: It returns None
+    """
+    # Arrange
+    dispatch = AfterCommit(_dispatching([]))
+
+    # Act
+    with transaction():
+        returned = dispatch(_SAVED, {}, _Saved())
+
+    # Assert
+    assert returned is None
+
+
+async def test_async_after_commit_returns_none_when_it_holds() -> None:
+    """
+    AsyncAfterCommit should return None when it holds the dispatch.
+
+    Given: An async dispatcher wrapped with AsyncAfterCommit, and an async transaction open
+    When: It's awaited inside the block
+    Then: It returns None
+    """
+    # Arrange
+    dispatch = AsyncAfterCommit(_async_dispatching([]))
+
+    # Act
+    async with async_transaction():
+        returned = await dispatch(_SAVED, {}, _Saved())
+
+    # Assert
+    assert returned is None
+
+
+async def test_after_commit_holds_in_an_async_transaction() -> None:
+    """
+    AfterCommit should hold in an async transaction, to run when it commits.
+
+    Given: A dispatcher wrapped with AfterCommit, called inside an async transaction
+    When: The block ends without error
+    Then: The wrapped dispatcher ran once, after the block
+    """
+    # Arrange
+    ran: list[tuple[object, ...]] = []
+    dispatch = AfterCommit(_dispatching(ran))
+
+    # Act
+    async with async_transaction():
+        dispatch(_SAVED, {}, _Saved())
+        inside = len(ran)
+
+    # Assert
+    assert (inside, len(ran)) == (0, 1)
+
+
+async def test_async_after_commit_refuses_a_sync_transaction() -> None:
+    """
+    AsyncAfterCommit should refuse a sync transaction, which can't await the dispatch.
+
+    Given: An async dispatcher wrapped with AsyncAfterCommit, and a sync transaction open
+    When: It's awaited inside the block
+    Then: A TypeError says to open an async transaction
+    """
+    # Arrange
+    dispatch = AsyncAfterCommit(_async_dispatching([]))
+    refusal = (
+        r"^the transaction is sync, so it can't await what's held in it; "
+        r"open it with async_transaction\(\)$"
+    )
+
+    # Act / Assert
+    with transaction(), pytest.raises(TypeError, match=refusal):
+        await dispatch(_SAVED, {}, _Saved())
