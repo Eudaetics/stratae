@@ -11,8 +11,8 @@ This test suite verifies the following behaviors:
 - An on_failure that raises is logged against it, and the fan-out returns.
 - A BaseException that isn't an Exception propagates at once and stops the calls after it.
 - AsyncFanOut awaits each call before starting the next.
-- respond and respond_async give the one call the payload, and return its result.
-- respond and respond_async refuse no calls and several calls before calling anything, with
+- Respond and AsyncRespond give the one call the payload, and return its result.
+- Respond and AsyncRespond refuse no calls and several calls before calling anything, with
   errors that are MessagingErrors and LookupErrors.
 - dispatcher_for finds a dispatcher by the pattern's exact type, and refuses a type it lacks.
 - The default dispatcher mappings hold pub/sub wrapped in AfterCommit or AsyncAfterCommit, and
@@ -39,12 +39,12 @@ from stratae.messaging.dispatch import (
     AsyncAfterCommit,
     AsyncDispatcher,
     AsyncFanOut,
+    AsyncRespond,
     Dispatcher,
     FanOut,
+    Respond,
     dispatcher_for,
     log_failures,
-    respond,
-    respond_async,
 )
 from stratae.messaging.errors import (
     MessagingError,
@@ -293,7 +293,7 @@ async def test_respond_returns_the_one_reply() -> None:
     Both responds should return the one call's result.
 
     Given: One call returning 42, sync and async
-    When: respond and respond_async run it
+    When: Respond and AsyncRespond run it
     Then: Each returns 42
     """
 
@@ -306,8 +306,8 @@ async def test_respond_returns_the_one_reply() -> None:
         return 42
 
     # Act / Assert
-    assert respond(_PRICE, {price: price}, _Price()) == 42
-    assert await respond_async(_PRICE, {answer: answer}, _Price()) == 42
+    assert Respond()(_PRICE, {price: price}, _Price()) == 42
+    assert await AsyncRespond()(_PRICE, {answer: answer}, _Price()) == 42
 
 
 async def test_respond_gives_its_call_the_payload() -> None:
@@ -315,7 +315,7 @@ async def test_respond_gives_its_call_the_payload() -> None:
     Both responds should give the one call the payload.
 
     Given: One call returning what it's given, sync and async
-    When: respond and respond_async run it with one payload
+    When: Respond and AsyncRespond run it with one payload
     Then: Each returns that payload
     """
     # Arrange
@@ -329,8 +329,8 @@ async def test_respond_gives_its_call_the_payload() -> None:
         return payload
 
     # Act / Assert
-    assert respond(_PRICE, {echo: echo}, asked) is asked
-    assert await respond_async(_PRICE, {echo_async: echo_async}, asked) is asked
+    assert Respond()(_PRICE, {echo: echo}, asked) is asked
+    assert await AsyncRespond()(_PRICE, {echo_async: echo_async}, asked) is asked
 
 
 async def test_respond_refuses_none_and_several() -> None:
@@ -338,7 +338,7 @@ async def test_respond_refuses_none_and_several() -> None:
     Both responds should refuse no calls and several calls before calling anything.
 
     Given: No calls, and two calls that record when they run
-    When: respond and respond_async are given each
+    When: Respond and AsyncRespond are given each
     Then: Each raises its error with its message, the errors are MessagingErrors and
         LookupErrors, and no call runs
     """
@@ -351,13 +351,13 @@ async def test_respond_refuses_none_and_several() -> None:
 
     # Act / Assert
     with pytest.raises(NoResponderError, match=none):
-        respond(_PRICE, {}, _Price())
+        Respond()(_PRICE, {}, _Price())
     with pytest.raises(NoResponderError, match=none):
-        await respond_async(_PRICE, {}, _Price())
+        await AsyncRespond()(_PRICE, {}, _Price())
     with pytest.raises(MultipleRespondersError, match=several):
-        respond(_PRICE, two, _Saved())
+        Respond()(_PRICE, two, _Saved())
     with pytest.raises(MultipleRespondersError, match=several):
-        await respond_async(_PRICE, async_two, _Saved())
+        await AsyncRespond()(_PRICE, async_two, _Saved())
     assert ran == []
     for error in (NoResponderError, MultipleRespondersError):
         assert issubclass(error, MessagingError)
@@ -378,7 +378,7 @@ def test_dispatcher_lookup_is_exact() -> None:
 
     # Act / Assert
     assert dispatcher_for(SYNC_DISPATCHERS, _SAVED, PubSub()) == AfterCommit(FanOut())
-    assert dispatcher_for(SYNC_DISPATCHERS, _PRICE, Request(int)) is respond
+    assert dispatcher_for(SYNC_DISPATCHERS, _PRICE, Request(int)) == Respond()
     with pytest.raises(TypeError, match=refusal):
         dispatcher_for(SYNC_DISPATCHERS, loud, loud.pattern)
 
@@ -392,10 +392,10 @@ def test_default_dispatchers_cover_pubsub_and_request_and_are_read_only() -> Non
     Then: Each maps PubSub and Request to its dispatchers, and a write raises TypeError
     """
     # Act / Assert
-    assert dict(SYNC_DISPATCHERS) == {PubSub: AfterCommit(FanOut()), Request: respond}
+    assert dict(SYNC_DISPATCHERS) == {PubSub: AfterCommit(FanOut()), Request: Respond()}
     assert dict(ASYNC_DISPATCHERS) == {
         PubSub: AsyncAfterCommit(AsyncFanOut()),
-        Request: respond_async,
+        Request: AsyncRespond(),
     }
     with pytest.raises(TypeError, match="does not support item assignment"):
         SYNC_DISPATCHERS[_LoudPubSub] = FanOut()  # pyright: ignore[reportIndexIssue]

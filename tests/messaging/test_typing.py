@@ -57,10 +57,10 @@ from stratae.messaging.dispatch import (
     SYNC_DISPATCHERS,
     AsyncDispatcher,
     AsyncFanOut,
+    AsyncRespond,
     Dispatcher,
     FanOut,
-    respond,
-    respond_async,
+    Respond,
 )
 from stratae.messaging.event import (
     Event,
@@ -332,17 +332,17 @@ async def test_dispatchers_are_typed() -> None:
     def price(asked: _PlaceOrder) -> _Order:
         return order
 
-    sync: tuple[Dispatcher, ...] = (FanOut(), respond)
-    awaited: tuple[AsyncDispatcher, ...] = (AsyncFanOut(), respond_async)
+    sync: tuple[Dispatcher, ...] = (FanOut(), Respond())
+    awaited: tuple[AsyncDispatcher, ...] = (AsyncFanOut(), AsyncRespond())
 
     # Act / Assert
     assert_type(SYNC_DISPATCHERS, Mapping[type, Dispatcher])
     assert_type(ASYNC_DISPATCHERS, Mapping[type, AsyncDispatcher])
     assert_type(FanOut()(placed, {log: log}, order), None)
     assert_type(await AsyncFanOut()(placed, {nothing: nothing}, order), None)
-    assert_type(respond(priced, {price: price}, _PlaceOrder()), _Order)
-    assert_type(await respond_async(priced, {answer: answer}, _PlaceOrder()), _Order)
-    respond(priced, {price: price}, _Invoice())  # pyright: ignore[reportArgumentType]
+    assert_type(Respond()(priced, {price: price}, _PlaceOrder()), _Order)
+    assert_type(await AsyncRespond()(priced, {answer: answer}, _PlaceOrder()), _Order)
+    Respond()(priced, {price: price}, _Invoice())  # pyright: ignore[reportArgumentType]
     FanOut()(placed, {price: log}, order)  # pyright: ignore[reportArgumentType]
     assert (len(sync), len(awaited)) == (2, 2)
 
