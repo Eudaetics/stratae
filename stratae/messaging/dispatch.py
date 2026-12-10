@@ -94,24 +94,34 @@ class AsyncFanOut:
                 _report(self.on_failure, event, receiver, error)
 
 
-def respond[Payload, Reply](
-    event: Named,
-    calls: Mapping[Callable[[Payload], object], Callable[[Payload], Reply]],
-    payload: Payload,
-    /,
-) -> Reply:
-    """Run the one call with the payload and return its reply."""
-    return _responder(event, calls)(payload)
+@dataclass(frozen=True, slots=True)
+class Respond:
+    """Runs the one call and returns its reply."""
+
+    def __call__[Payload, Reply](
+        self,
+        event: Named,
+        calls: Mapping[Callable[[Payload], object], Callable[[Payload], Reply]],
+        payload: Payload,
+        /,
+    ) -> Reply:
+        """Run the one call with the payload and return its reply."""
+        return _responder(event, calls)(payload)
 
 
-async def respond_async[Payload, Reply](
-    event: Named,
-    calls: Mapping[Callable[[Payload], object], Callable[[Payload], Awaitable[Reply]]],
-    payload: Payload,
-    /,
-) -> Reply:
-    """Await the one call with the payload and return its reply."""
-    return await _responder(event, calls)(payload)
+@dataclass(frozen=True, slots=True)
+class AsyncRespond:
+    """Awaits the one call and returns its reply."""
+
+    async def __call__[Payload, Reply](
+        self,
+        event: Named,
+        calls: Mapping[Callable[[Payload], object], Callable[[Payload], Awaitable[Reply]]],
+        payload: Payload,
+        /,
+    ) -> Reply:
+        """Await the one call with the payload and return its reply."""
+        return await _responder(event, calls)(payload)
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,12 +196,12 @@ def _responder[Receiver, Call](event: Named, calls: Mapping[Receiver, Call], /) 
 
 
 SYNC_DISPATCHERS: Mapping[type, Dispatcher] = MappingProxyType(
-    {PubSub: AfterCommit(FanOut()), Request: respond}
+    {PubSub: AfterCommit(FanOut()), Request: Respond()}
 )
 """The built-in dispatchers, by pattern type."""
 
 ASYNC_DISPATCHERS: Mapping[type, AsyncDispatcher] = MappingProxyType(
-    {PubSub: AsyncAfterCommit(AsyncFanOut()), Request: respond_async}
+    {PubSub: AsyncAfterCommit(AsyncFanOut()), Request: AsyncRespond()}
 )
 """The built-in async dispatchers, by pattern type."""
 
