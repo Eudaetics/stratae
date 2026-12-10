@@ -23,6 +23,9 @@ This test suite verifies the following behaviors:
   handled, and lists and removes them.
 - On AsyncEvents, an async pub/sub function's error goes with its receiver where the pub/sub
   dispatcher sends it, and an async responder's reply is returned.
+- By default, Events and AsyncEvents hold a pub/sub emit made in a transaction until it
+  commits, and a request made in one answers now.
+- A held emit runs the receivers registered when it was made.
 """
 
 import asyncio
@@ -42,6 +45,7 @@ from stratae.messaging import (
 from stratae.messaging.dispatch import ASYNC_DISPATCHERS, SYNC_DISPATCHERS, AsyncFanOut, FanOut
 from stratae.messaging.errors import DuplicateError
 from stratae.messaging.event import Event, Named, Pattern
+from stratae.messaging.transactions import async_transaction, transaction
 
 
 class _OrderPlaced:
@@ -534,3 +538,119 @@ async def test_async_request_returns_its_reply() -> None:
 
     # Assert
     assert reply == 42
+
+
+def test_events_holds_a_pubsub_emit_by_default() -> None:
+    """
+    Events should hold a pub/sub emit made in a transaction until it commits.
+
+    Given: Events with its default dispatchers and a registered receiver
+    When: An event is emitted inside a transaction
+    Then: The receiver hadn't run by the end of the block, and ran once after it
+    """
+    # Arrange
+    events = Events()
+    received: list[_OrderPlaced] = []
+    events.register(_PLACED, received.append)
+    order = _OrderPlaced()
+
+    # Act
+    with transaction():
+        events.emit(_PLACED, order)
+        inside = list(received)
+
+    # Assert
+    assert (inside, received) == ([], [order])
+
+
+async def test_async_events_holds_a_pubsub_emit_by_default() -> None:
+    """
+    AsyncEvents should hold a pub/sub emit made in a transaction until it commits.
+
+    Given: AsyncEvents with its default dispatchers and a registered receiver
+    When: An event is emitted inside an async transaction
+    Then: The receiver hadn't run by the end of the block, and ran once after it
+    """
+    # Arrange
+    events = AsyncEvents()
+    received: list[_OrderPlaced] = []
+    events.register(_PLACED, received.append)
+    order = _OrderPlaced()
+
+    # Act
+    async with async_transaction():
+        await events.emit(_PLACED, order)
+        inside = list(received)
+
+    # Assert
+    assert (inside, received) == ([], [order])
+
+
+def test_a_request_in_a_transaction_answers_now() -> None:
+    """
+    A request emitted in a transaction should answer now.
+
+    Given: Events with a responder, and a transaction open
+    When: The request is emitted inside the block
+    Then: The reply comes back
+    """
+    # Arrange
+    events = Events()
+
+    @events.handle(_PLACE)
+    def price(order: _PlaceOrder) -> int:
+        return 42
+
+    # Act
+    with transaction():
+        reply = events.emit(_PLACE, _PlaceOrder())
+
+    # Assert
+    assert reply == 42
+
+
+async def test_an_async_request_in_a_transaction_answers_now() -> None:
+    """
+    On AsyncEvents, a request emitted in a transaction should answer now.
+
+    Given: AsyncEvents with an async responder, and an async transaction open
+    When: The request is emitted inside the block
+    Then: The reply comes back
+    """
+    # Arrange
+    events = AsyncEvents()
+
+    @events.handle(_PLACE)
+    async def price(order: _PlaceOrder) -> int:
+        await asyncio.sleep(0)
+        return 42
+
+    # Act
+    async with async_transaction():
+        reply = await events.emit(_PLACE, _PlaceOrder())
+
+    # Assert
+    assert reply == 42
+
+
+def test_a_held_emit_runs_the_receivers_registered_when_it_was_made() -> None:
+    """
+    A held emit should run the receivers registered when it was made, not ones added later.
+
+    Given: Events with one receiver, an emit held in a transaction, then a second receiver
+    When: The transaction commits
+    Then: Only the first receiver ran
+    """
+    # Arrange
+    events = Events()
+    first: list[_OrderPlaced] = []
+    later: list[_OrderPlaced] = []
+    events.register(_PLACED, first.append)
+
+    # Act
+    with transaction():
+        events.emit(_PLACED, _OrderPlaced())
+        events.register(_PLACED, later.append)
+
+    # Assert
+    assert (len(first), later) == (1, [])

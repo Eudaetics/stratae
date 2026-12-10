@@ -3,11 +3,13 @@
 import logging
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
+from functools import partial
 from types import MappingProxyType
 from typing import Any, Protocol
 
 from stratae.messaging.errors import MultipleRespondersError, NoResponderError
 from stratae.messaging.event import Named, PubSub, Request
+from stratae.messaging.transactions import open_transaction, require_async
 
 type OnFailure = Callable[[Named, Callable[..., object], Exception], None]
 """Told of each receiver that raised while a pub/sub event was dispatched."""
@@ -112,6 +114,50 @@ async def respond_async[Payload, Reply](
     return await _responder(event, calls)(payload)
 
 
+@dataclass(frozen=True, slots=True)
+class AfterCommit:
+    """Runs the dispatch after the open transaction commits, or now if none is open."""
+
+    dispatch: Dispatcher
+    """The dispatcher it runs."""
+
+    def __call__[Payload](
+        self,
+        event: Named,
+        calls: Mapping[Callable[[Payload], object], Callable[[Payload], Any]],
+        payload: Payload,
+        /,
+    ) -> Any:
+        """Run the dispatch now with no transaction open, or hold it and return `None`."""
+        opened = open_transaction()
+        if opened is None:
+            return self.dispatch(event, calls, payload)
+        opened.after_commit(partial(self.dispatch, event, calls, payload))
+        return None
+
+
+@dataclass(frozen=True, slots=True)
+class AsyncAfterCommit:
+    """Awaits the dispatch after the open async transaction commits, or now if none is open."""
+
+    dispatch: AsyncDispatcher
+    """The dispatcher it awaits."""
+
+    async def __call__[Payload](
+        self,
+        event: Named,
+        calls: Mapping[Callable[[Payload], object], Callable[[Payload], Awaitable[Any]]],
+        payload: Payload,
+        /,
+    ) -> Any:
+        """Await the dispatch now with no transaction open, or hold it and return `None`."""
+        opened = require_async(open_transaction())
+        if opened is None:
+            return await self.dispatch(event, calls, payload)
+        opened.async_after_commit(partial(self.dispatch, event, calls, payload))
+        return None
+
+
 def dispatcher_for[D](dispatchers: Mapping[type, D], event: Named, pattern: object, /) -> D:
     """Return the dispatcher for the pattern's exact type."""
     try:
@@ -139,11 +185,13 @@ def _responder[Receiver, Call](event: Named, calls: Mapping[Receiver, Call], /) 
     raise MultipleRespondersError(_RESPONDERS.format(event.name, len(calls)))
 
 
-SYNC_DISPATCHERS: Mapping[type, Dispatcher] = MappingProxyType({PubSub: FanOut(), Request: respond})
+SYNC_DISPATCHERS: Mapping[type, Dispatcher] = MappingProxyType(
+    {PubSub: AfterCommit(FanOut()), Request: respond}
+)
 """The built-in dispatchers, by pattern type."""
 
 ASYNC_DISPATCHERS: Mapping[type, AsyncDispatcher] = MappingProxyType(
-    {PubSub: AsyncFanOut(), Request: respond_async}
+    {PubSub: AsyncAfterCommit(AsyncFanOut()), Request: respond_async}
 )
 """The built-in async dispatchers, by pattern type."""
 
