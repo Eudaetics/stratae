@@ -136,7 +136,6 @@ When submitting a pull request:
 
 ```text
 stratae/                # The package
-├── backoff.py          # Backoff values for retries and polling
 ├── callables.py        # Telling what calling a callable gives
 ├── checks.py           # Guard checks
 ├── codegen/            # Building generated wrappers
