@@ -42,7 +42,6 @@ autodoc2_packages = [
     {"path": "../stratae/integrations", "module": "stratae.integrations"},
     {"path": "../stratae/kind.py", "module": "stratae.kind"},
     {"path": "../stratae/lifecycle", "module": "stratae.lifecycle"},
-    {"path": "../stratae/middleware.py", "module": "stratae.middleware"},
 ]
 autodoc2_render_plugin = "renderer.Renderer"
 autodoc2_hidden_objects = ["private", "inherited"]

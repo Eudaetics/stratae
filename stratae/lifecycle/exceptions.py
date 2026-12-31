@@ -100,6 +100,30 @@ class AsyncInSyncScopeError(LifecycleConfigurationError, TypeError):
         )
 
 
+class MiddlewareKindError(LifecycleConfigurationError, TypeError):
+    """Raised when a scope is given middleware of a kind it can't run."""
+
+    middleware: object
+    """The middleware refused, as it was given."""
+    wanted: str
+    """The kind it had to be, such as "a generator function"."""
+
+    def __init__(self, middleware: object, wanted: str) -> None:
+        """
+        Keep the middleware and the kind it had to be, as the error's arguments.
+
+        :param middleware: The middleware refused.
+        :param wanted: The kind it had to be, such as "a generator function".
+        """
+        super().__init__(middleware, wanted)
+        self.middleware = middleware
+        self.wanted = wanted
+
+    def __str__(self) -> str:
+        """Name the middleware and the kind it had to be."""
+        return f"middleware must be {self.wanted}, not {self.middleware!r}"
+
+
 class CacheKeyConflictError(LifecycleConfigurationError):
     """Raised when a cache decorator is given both `cache_key` and `ignore_params`."""
 

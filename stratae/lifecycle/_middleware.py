@@ -24,8 +24,7 @@ from stratae.lifecycle._stack import (
     exit_async_generator,
     exit_generator,
 )
-from stratae.lifecycle.exceptions import MiddlewareError
-from stratae.middleware import MiddlewareKindError
+from stratae.lifecycle.exceptions import MiddlewareError, MiddlewareKindError
 
 
 class GeneratorFn[Scope](Protocol):
