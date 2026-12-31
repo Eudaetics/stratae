@@ -292,7 +292,7 @@ print(retry.delay(1), retry.delay(9), retry.delay(10))
 
 ### Integrations
 
-Bridges between Stratae and third-party tools. FastAPI and Starlette get lifecycle-scoped routes. Any ASGI application can open an envelope around each request.
+Bridges between Stratae and third-party tools. FastAPI and Starlette get lifecycle-scoped routes.
 
 {doc}`Full reference <apidocs/stratae.integrations/stratae.integrations>`
 

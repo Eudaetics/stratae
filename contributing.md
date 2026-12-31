@@ -143,7 +143,7 @@ stratae/                # The package
 ├── context.py          # Context variables
 ├── depends/            # Dependency injection
 ├── events/             # Events, buses, the emit pipeline and the outbox
-├── integrations/       # FastAPI, Starlette and ASGI
+├── integrations/       # FastAPI and Starlette
 ├── lifecycle/          # Scopes, cached resources and scope middleware
 └── middleware.py       # The (call, next) middleware chain
 tests/

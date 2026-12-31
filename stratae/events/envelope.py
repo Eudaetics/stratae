@@ -218,8 +218,8 @@ class EnvelopeFactory:
     """
     Makes envelopes, and names the headers they travel in.
 
-    A bus, the outbox, an adapter or the ASGI middleware takes one as `envelope_factory`, as all
-    its envelope setup, and makes every envelope it opens or reads through it: a new chain with
+    A bus, the outbox or an adapter takes one as `envelope_factory`, as all its envelope setup,
+    and makes every envelope it opens or reads through it: a new chain with
     `root`, the next envelope in one with `child`, the active one for a block with `scope`, and
     one carried in headers with `read`.
 

@@ -358,7 +358,6 @@ The request scope closes once the response has been sent, with the error the req
 Each integration is a module of `stratae.integrations`, installed with the extra of the same name:
 
 - **`fastapi`** and **`starlette`**: route classes that open a scope around each request. Starlette's also cover WebSocket connections.
-- **`asgi`**: middleware that gives each request to any ASGI application its own envelope, so events it emits share its correlation id. It needs no extra.
 
 The **`uuid`** extra makes envelope ids faster to create, and can make them time-ordered.
 
