@@ -352,7 +352,7 @@ def require[**P, Result](
     def decorator(fn: Callable[P, Result]) -> Callable[P, Result]: ...
     def decorator(
         fn: SyncFn[P, Result] | AsyncFn[P, Result],
-    ) -> SyncFn[P, Result] | AsyncFn[P, Result]:
+    ) -> Callable[P, Awaitable[Result] | Result]:
         if not checks:
             return fn
         if is_async_callable(fn):

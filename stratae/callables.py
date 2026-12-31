@@ -16,8 +16,8 @@ it's a function.
 
 {py:class}`SyncFn` and {py:class}`AsyncFn` type a callable that takes either kind, by what
 its call gives: its result, or an awaitable of it. A parameter typed as their union is
-narrowed by `is_async_callable` both ways: to `AsyncFn` when it's true, and to `SyncFn` when
-it's false. That's Stratae's rule, not a fact about the type. A plain function whose decorator
+narrowed to `AsyncFn` when `is_async_callable` is true, and not narrowed when it's false.
+That's Stratae's rule, not a fact about the type. A plain function whose decorator
 hides a coroutine function is read as async, since it may give that coroutine. A sync caller
 refuses it. An async caller awaits what it returns. Read as sync, its coroutine would be dropped
 unawaited. Any other callable that isn't a coroutine function is run as sync, even one that
@@ -55,7 +55,7 @@ from collections.abc import Awaitable, Callable
 from enum import Enum
 from functools import partial
 from inspect import isasyncgenfunction, iscoroutinefunction, isgeneratorfunction, unwrap
-from typing import NamedTuple, Protocol, TypeIs
+from typing import NamedTuple, Protocol, TypeGuard
 
 
 class SyncFn[**P, Result](Protocol):
@@ -91,7 +91,7 @@ def unwrap_partial[Result](fn: Callable[..., Result]) -> Callable[..., Result]:
 
 def is_async_callable[**P, Result](
     fn: SyncFn[P, Result] | AsyncFn[P, Result],
-) -> TypeIs[AsyncFn[P, Result]]:
+) -> TypeGuard[AsyncFn[P, Result]]:
     """
     Tell whether calling `fn` gives a coroutine.
 
@@ -101,7 +101,7 @@ def is_async_callable[**P, Result](
     of any of these. False for everything else, including classes, since calling a class builds
     an instance, and async generator functions, since calling one gives an async generator.
 
-    Narrows `fn` to {py:class}`AsyncFn` when true, and to {py:class}`SyncFn` when false.
+    Narrows `fn` to {py:class}`AsyncFn` when true. When false, `fn` keeps its type.
 
     :param fn: The callable to inspect.
     :returns: Whether calling `fn` gives a coroutine.
