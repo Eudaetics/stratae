@@ -17,7 +17,6 @@ from collections.abc import AsyncGenerator, Callable, Generator
 from typing import Literal, NoReturn, Protocol, TypeIs
 
 from stratae.callables import Gives, call_result
-from stratae.kind import ASYNC, SYNC, Kind
 from stratae.lifecycle._stack import (
     AsyncExit,
     SyncExit,
@@ -124,7 +123,7 @@ def sync_layers[Scope](
     for item in middleware:
         if not _gives_generator(item):
             raise MiddlewareKindError(item, "a generator function")
-        found.append((_as_generator_fn(item), False, _leaving(item, SYNC)))
+        found.append((_as_generator_fn(item), False, _leaving(item, _always_cancelling)))
     return tuple(found)
 
 
@@ -141,7 +140,7 @@ def async_layers[Scope](
         if _gives_async_generator(item):
             found.append((_as_async_generator_fn(item), True, _leaving_async(item)))
         elif _gives_generator(item):
-            found.append((_as_generator_fn(item), False, _leaving(item, ASYNC)))
+            found.append((_as_generator_fn(item), False, _leaving(item, _cancelling)))
         else:
             raise MiddlewareKindError(item, "a generator function or an async one")
     return tuple(found)
@@ -157,8 +156,7 @@ def _refuse_swallow(error: BaseException, middleware: object, cancelling: bool) 
     One the middleware made itself, timing the activation out, has been uncancelled by the time
     it swallows the timeout, and re-raising it would look like the task being cancelled.
 
-    :param cancelling: Whether the task is still being cancelled. A sync scope passes `True`: it
-        has no task to cancel, so any cancellation is raised again.
+    :param cancelling: Whether the task is still being cancelled.
     """
     if isinstance(error, Exception) or (
         isinstance(error, asyncio.CancelledError) and not cancelling
@@ -173,17 +171,21 @@ def _cancelling() -> bool:
     return task is not None and task.cancelling() > 0
 
 
-def _leaving(middleware: object, kind: Kind) -> SyncExit:
+def _always_cancelling() -> bool:
+    """Return `True`, for a sync scope: it has no task, so any cancellation is raised again."""
+    return True
+
+
+def _leaving(middleware: object, cancelling: Callable[[], bool]) -> SyncExit:
     """
     Return the exit for a middleware's generator, which refuses a swallowed error.
 
-    :param kind: The kind of the scope holding it. One that awaits checks a swallowed
-        cancellation against the task.
+    :param cancelling: Tells whether a swallowed cancellation is still cancelling the task.
     """
 
     def leave(gen: Generator[object, None, object], exc: BaseException | None) -> bool:
         if exit_generator(gen, exc) and exc is not None:
-            _refuse_swallow(exc, middleware, _cancelling() if kind.awaits else True)
+            _refuse_swallow(exc, middleware, cancelling())
         return False
 
     return leave
