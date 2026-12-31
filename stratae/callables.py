@@ -2,9 +2,8 @@
 Inspecting callables.
 
 {py:func}`is_async_callable` tells whether calling something gives a coroutine. Stratae uses
-it wherever it treats sync and async callables differently: checks, dependencies, cached
-functions, event handlers, hooks and bindings. Libraries built on Stratae can use it to make
-the same choices the same way.
+it wherever it treats sync and async callables differently: checks, dependencies and cached
+functions. Libraries built on Stratae can use it to make the same choices the same way.
 
 {py:func}`awaitable` makes either kind a callable that's awaited. It returns an async callable
 as it is. It wraps a sync one in an `async def` that returns its result, keeping its name,

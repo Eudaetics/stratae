@@ -29,5 +29,4 @@ repos:
         additional_dependencies:
           - fastapi
           - starlette
-          - uuid-utils
         exclude: ^tests/|^docs|conftest.py

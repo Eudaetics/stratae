@@ -7,7 +7,6 @@ This test suite verifies the following behaviors:
 - A Kind holds the fact awaits and nothing else, and it's immutable.
 - Kinds with the same facts are equal.
 - stratae.kind imports nothing from Stratae's other modules.
-- stratae.events gives the same Kind, SYNC and ASYNC.
 """
 
 import ast
@@ -16,7 +15,6 @@ from pathlib import Path
 
 import pytest
 
-import stratae.events
 import stratae.kind
 from stratae.kind import ASYNC, SYNC, Kind
 
@@ -84,17 +82,3 @@ def test_kind_module_imports_nothing_from_stratae():
 
     # Assert
     assert not {name for name in imported if name.split(".")[0] == "stratae"}
-
-
-def test_events_gives_the_same_kinds():
-    """
-    stratae.events should give the same Kind, SYNC and ASYNC as stratae.kind.
-
-    Given: stratae.events and stratae.kind
-    When: Kind, SYNC and ASYNC are read from each
-    Then: They're the same objects
-    """
-    # Assert
-    assert stratae.events.Kind is Kind
-    assert stratae.events.SYNC is SYNC
-    assert stratae.events.ASYNC is ASYNC
