@@ -76,13 +76,7 @@ Enhancement suggestions are welcome! When submitting an enhancement suggestion:
    just check
    ```
 
-5. If you changed the RabbitMQ integration, run its tests against a live broker. They read `RABBITMQ_URL`, by default `amqp://guest:guest@localhost/`:
-
-   ```bash
-   just test-rabbitmq
-   ```
-
-6. If you changed documentation or a docstring's example, run the examples and build the docs:
+5. If you changed documentation or a docstring's example, run the examples and build the docs:
 
    ```bash
    just test-docs
@@ -142,19 +136,19 @@ When submitting a pull request:
 
 ```text
 stratae/                # The package
-├── backoff.py          # Backoff values for retries and reconnects
+├── backoff.py          # Backoff values for retries and polling
 ├── callables.py        # Telling what calling a callable gives
 ├── checks.py           # Guard checks
 ├── codegen/            # Building generated wrappers
 ├── context.py          # Context variables
 ├── depends/            # Dependency injection
 ├── events/             # Events, buses, the emit pipeline and the outbox
-├── integrations/       # FastAPI, Starlette, ASGI, RabbitMQ and OpenTelemetry
+├── integrations/       # FastAPI, Starlette and ASGI
 ├── lifecycle/          # Scopes, cached resources and scope middleware
 └── middleware.py       # The (call, next) middleware chain
 tests/
 ├── unit/               # Tests for each module
-├── integration/        # Tests against frameworks and a live broker
+├── integration/        # Tests against web frameworks
 └── e2e/                # End-to-end tests
 docs/                   # Sphinx documentation and tutorials
 benchmarks/             # Benchmarks for performance changes

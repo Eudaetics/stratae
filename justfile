@@ -19,9 +19,6 @@ verifytypes:
 test:
     uv run pytest
 
-test-rabbitmq:
-    uv run pytest -m rabbitmq --no-cov
-
 test-docs:
     uv run pytest stratae/ docs/ --ignore=docs/apidocs --no-cov
 

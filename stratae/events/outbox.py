@@ -375,9 +375,8 @@ class OutboxConfig[Target]:
     """
     How an outbox binding is routed when it's relayed.
 
-    `Target` is the publisher's routing config, such as a
-    {py:class}`RabbitMQConfig <stratae.integrations.rabbitmq.config.RabbitMQConfig>`. An immutable
-    value: configs with the same fields are equal.
+    `Target` is the publisher's routing config. An immutable value: configs with the same
+    fields are equal.
 
     It describes itself to observers such as tracing. Its operation is `create`, as
     {py:class}`Operating <stratae.events.protocols.Operating>` describes: an emit creates a
@@ -424,7 +423,7 @@ class OutboxProducer[Target]:
     Emitting writes a record. Hooks given to `bind` or `emit` run around that write, inside
     the record's envelope, and publish middleware around them. Headers the middleware adds
     are stored with the record, and the relay publishes it with them. A header the transport a
-    route is relayed to sets itself, such as RabbitMQ's attempt count, is refused when the
+    route is relayed to sets itself, such as an attempt count, is refused when the
     record is written, inside the unit of work, as the envelope's are; see
     {py:class}`Reserving <stratae.events.protocols.Reserving>`.
 
@@ -432,9 +431,8 @@ class OutboxProducer[Target]:
     {py:class}`PubSubProducer <stratae.events.protocols.PubSubProducer>`. Binding or emitting a
     request is a type error, and raises `TypeError`.
 
-    Typed by the routing config of the publisher its records are relayed to, such as a
-    {py:class}`RabbitMQConfig <stratae.integrations.rabbitmq.config.RabbitMQConfig>`. Nothing
-    it's built with says which, so give it: `OutboxProducer[RabbitMQConfig](store, ...)`.
+    Typed by the routing config of the publisher its records are relayed to. Nothing it's
+    built with says which, so give it: `OutboxProducer[BrokerConfig](store, ...)`.
     """
 
     def __init__(
@@ -450,9 +448,7 @@ class OutboxProducer[Target]:
 
         :param store: Where records are added.
         :param serializer: Encodes payloads to bytes. A route whose publisher config has its
-            own serializer, such as a
-            {py:class}`RabbitMQConfig <stratae.integrations.rabbitmq.config.RabbitMQConfig>`, uses
-            that one instead; see
+            own serializer uses that one instead; see
             {py:class}`Serializing <stratae.events.protocols.Serializing>`.
         :param middleware: {py:class}`Middleware <stratae.events.middleware.Middleware>`, sync
             or async. Its `publish` half runs around every write, inside the record's envelope;
@@ -655,9 +651,6 @@ class OutboxPublisher[Target](Protocol):
 
     It routes events, and publishes an already-encoded payload under a given envelope and
     headers. Typed by its routing config, which an outbox's routes give it.
-
-    {py:class}`RabbitMQPublisher <stratae.integrations.rabbitmq.publisher.RabbitMQPublisher>` is
-    one.
     """
 
     @property

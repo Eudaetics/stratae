@@ -301,27 +301,9 @@ committed
 ```
 ````
 
-**Messages.** Activate the session's scope in the first handle middleware of {py:class}`RabbitMQConsumer <stratae.integrations.rabbitmq.consumer.RabbitMQConsumer>`. A message is acked only once its middleware returns, so its scope has closed and its transaction has committed first. A failed commit fails the message. It's nacked, or retried and dead-lettered under its {py:class}`RabbitMQFailurePolicy <stratae.integrations.rabbitmq.config.RabbitMQFailurePolicy>`. A message cancelled at shutdown, or by a dropped connection, rolls back and is redelivered.
+**Messages.** Activate the session's scope around each message, and ack the message once the scope has closed. Its transaction has committed by then. A failed commit raises before the ack, so the message can be retried. A message cancelled at shutdown rolls back.
 
-<!--- skip: next -->
-```{code-block} python
-import msgspec
-from stratae.events import Middleware
-from stratae.integrations.rabbitmq import RabbitMQConsumer
-
-async def in_work(call, next):
-    async with work:
-        return await next(call)
-
-consumer = RabbitMQConsumer(
-    "amqp://guest:guest@localhost/",
-    deserializer=msgspec.json.decode,
-    prefetch_count=10,
-    middleware=Middleware(handle=(in_work,)),
-)
-```
-
-The application scope belongs to whatever runs the service. That's the ASGI lifespan, or the worker's `main`. Enter it before the consumer.
+The application scope belongs to whatever runs the service. That's the ASGI lifespan, or the worker's `main`. Enter it before consuming messages.
 
 ## Common mistakes
 

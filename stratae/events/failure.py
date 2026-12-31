@@ -5,8 +5,8 @@ What to do with a message whose handling failed, as a value.
 {py:class}`Backoff <stratae.backoff.Backoff>`. Once the backoff runs out, it's given up on, by
 whichever action the caller gives. A failure that can't succeed on another attempt, such as
 a body that fails to decode, is given up on straight away. The rule does no I/O. An adapter
-carries the action out in its own terms. For example, the RabbitMQ consumer routes a retry
-through a queue whose message TTL is the delay.
+carries the action out in its own terms. For example, a broker's consumer may route a
+retry through a queue whose message TTL is the delay.
 
 An action is any {py:class}`FailureAction`: a value with a logging `level` and a `describe`
 method that words it for a log line. An adapter logs the failure at that level, with the
