@@ -302,7 +302,6 @@ Bridges between Stratae and third-party tools. FastAPI and Starlette get lifecyc
 depends <apidocs/stratae.depends/stratae.depends>
 lifecycle <apidocs/stratae.lifecycle/stratae.lifecycle>
 events <apidocs/stratae.events/stratae.events>
-messaging <apidocs/stratae.messaging/stratae.messaging>
 checks <apidocs/stratae.checks/stratae.checks>
 callables <apidocs/stratae.callables/stratae.callables>
 kind <apidocs/stratae.kind/stratae.kind>
