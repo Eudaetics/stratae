@@ -36,9 +36,6 @@ starlette = [
     "starlette>=1.2.0",
     "httpx2>=2.0.0",
 ]
-uuid = [
-    "uuid-utils>=0.10.0",
-]
 
 [dependency-groups]
 dev = [
@@ -50,14 +47,11 @@ dev = [
 ]
 test = [
     "aiosqlite>=0.20.0",
-    "msgspec>=0.21.0",
     "pytest>=8.4.1",
     "pytest-asyncio>=1.0.0",
     "pytest-cov>=6.1.1",
-    "pytest-mock>=3.14.1",
     "sqlalchemy[asyncio]>=2.0.36",
     "sybil[pytest]>=9.1.0",
-    "uuid-utils>=0.10.0",
 ]
 docs = [
     "sphinx>=8.0.0",

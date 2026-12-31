@@ -142,7 +142,6 @@ stratae/                # The package
 ├── codegen/            # Building generated wrappers
 ├── context.py          # Context variables
 ├── depends/            # Dependency injection
-├── events/             # Events, buses, the emit pipeline and the outbox
 ├── integrations/       # FastAPI and Starlette
 ├── lifecycle/          # Scopes, cached resources and scope middleware
 └── middleware.py       # The (call, next) middleware chain

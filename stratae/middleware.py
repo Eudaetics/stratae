@@ -13,8 +13,7 @@ call.
 A middleware decides what happens to the call. It can raise before `next` to refuse it, return
 without calling `next` to skip it, call `next` again to retry, return a different reply, or catch
 the call's error and return in its place. What a call is, and what each of those means for it,
-is for whatever runs the chain to say. {py:mod}`stratae.events.middleware` says it for a bus's
-emits and handler calls.
+is for whatever runs the chain to say.
 
 {py:func}`chain` composes middleware around the innermost call once, when what runs it is built.
 Each call then runs the chain with the call's value, and with what the innermost call needs for

@@ -2,7 +2,7 @@
 Stratae: Composable tools for building applications in Python.
 
 Lightweight building blocks for dependency injection, scoped caching and cleanup, guard
-checks, typed events, context variables, and serialization.
+checks, and context variables.
 
 ```{code-block} python
 :caption: Cache a database connection
