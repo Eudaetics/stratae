@@ -598,6 +598,10 @@ async def test_require_runs_checks_as_check_async_does(kinds: tuple[str, ...], m
     assert actual == expected
 
 
+type _AsyncGuarded = Callable[[int], CoroutineType[Any, Any, str]]
+"""An async function's type, in an alias since Python 3.12 can't evaluate it."""
+
+
 def test_require_keeps_the_decorated_function_type():
     """
     Verify require keeps the type of the function it decorates, sync or async.
@@ -624,5 +628,5 @@ def test_require_keeps_the_decorated_function_type():
 
     # Assert
     assert_type(guarded_sync, Callable[[int], str])
-    assert_type(guarded_async, Callable[[int], CoroutineType[Any, Any, str]])
+    assert_type(guarded_async, _AsyncGuarded)
     assert guarded_sync(1) == "1"

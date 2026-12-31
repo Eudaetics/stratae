@@ -1,6 +1,6 @@
 # Stratae
 
-Stratae is a set of developer tools for Python 3.13+. Its two core tools are dependency injection, and lifecycle-scoped caching and cleanup. Each tool works on its own: use lifecycle management without injection, or dependency injection by itself.
+Stratae is a set of developer tools for Python 3.12+. Its two core tools are dependency injection, and lifecycle-scoped caching and cleanup. Each tool works on its own: use lifecycle management without injection, or dependency injection by itself.
 
 These tools work anywhere instead of being tied to a particular framework. A function decorated with @inject is still an ordinary function: callable directly, importable, or wired into a web framework or worker. The same holds for @scope.cache.
 
