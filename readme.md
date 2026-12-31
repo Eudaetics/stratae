@@ -1,6 +1,6 @@
 # Stratae
 
-Stratae is a set of developer tools for Python 3.13+. It currently covers dependency injection, lifecycle-scoped caching and cleanup, and events. Each tool works on its own: use lifecycle management without injection, or dependency injection by itself.
+Stratae is a set of developer tools for Python 3.13+. Its two core tools are dependency injection, and lifecycle-scoped caching and cleanup. Each tool works on its own: use lifecycle management without injection, or dependency injection by itself.
 
 These tools work anywhere instead of being tied to a particular framework. A function decorated with @inject is still an ordinary function: callable directly, importable, or wired into a web framework or worker. The same holds for @scope.cache.
 
@@ -130,91 +130,6 @@ def create_post(
 
 with request, user_id.use(123):
     post = create_post("Hello world!")
-```
-
-### Events
-
-Stratae events separate what an event is from how it is dispatched. Each dispatch pattern is its own event class: `PubSub(Schema)` for fire-and-forget fan-out, or `Request(Schema, reply=Reply)` for a blocking call answered by exactly one responder. A `Request` without a `reply` is a command, replying `None`. Emitting a payload for the event dispatches it to the registered handlers.
-
-```python
-from stratae.events import DirectBus, PubSub
-
-bus = DirectBus()
-
-
-class OrderPlaced:
-    def __init__(self, order_id: int) -> None:
-        self.order_id = order_id
-
-
-order_placed = PubSub(OrderPlaced)
-
-
-@bus.handle(order_placed)
-def notify(order: OrderPlaced) -> None:
-    print(f"Order {order.order_id} placed")
-
-
-bus.emit(order_placed, OrderPlaced(42))
-# Order 42 placed
-```
-
-`bind` is an optional helper that wraps `emit` in a callable. Pass `factory` to have the bound event construct the payload from its arguments before forwarding to `emit`; omit it to forward an already-built payload directly.
-
-```python
-place_order = bus.bind(order_placed, factory=OrderPlaced)
-
-place_order(order_id=42)
-# Order 42 placed
-```
-
-The event is the shareable definition. What `bind` and `handle` take beyond that is adapter-specific, and the two sides are independent. The direct buses need no routing config, and use the event definition itself as the handler key. A broker adapter routes each event once, to an exchange and routing key, and registers handlers against a queue.
-
-Request events block until their responder returns, and the reply is fully typed:
-
-```python
-from stratae.events import Request
-
-
-class Quote:
-    def __init__(self, total: int) -> None:
-        self.total = total
-
-
-class PriceOrder:
-    def __init__(self, order_id: int) -> None:
-        self.order_id = order_id
-
-
-price_order = Request(PriceOrder, reply=Quote)
-
-
-@bus.handle(price_order)
-def price(order: PriceOrder) -> Quote:
-    return Quote(total=100)
-
-
-quote = bus.emit(price_order, PriceOrder(42))  # typed as Quote
-```
-
-`AsyncDirectBus` offers the same surface for async code, accepting both sync and async handlers. It runs an event's async handlers one at a time by default. This is so they can share a resource that refuses concurrent use, such as a database session. To run them concurrently, build it with `AsyncDirectBus(dispatchers=(Dispatch(PubSub, fan_out_concurrent),))`. Handlers are ordinary functions, so `@inject` and lifecycle-cached dependencies compose with them unchanged.
-
-Middleware runs around every emit and every handler call. Each one takes the call and `next`, the rest of the chain, as web frameworks' middleware does:
-
-```python
-from stratae.events import Middleware
-
-
-def tag_tenant(call, next):
-    return next(call.with_headers({"x-tenant": "acme"}))
-
-
-def log_tenant(call, next):
-    print(f"handling for {call.headers['x-tenant']}")
-    return next(call)
-
-
-bus = DirectBus(middleware=Middleware(publish=(tag_tenant,), handle=(log_tenant,)))
 ```
 
 ### Async Support
@@ -358,10 +273,6 @@ The request scope closes once the response has been sent, with the error the req
 Each integration is a module of `stratae.integrations`, installed with the extra of the same name:
 
 - **`fastapi`** and **`starlette`**: route classes that open a scope around each request. Starlette's also cover WebSocket connections.
-
-The **`uuid`** extra makes envelope ids faster to create, and can make them time-ordered.
-
-`stratae.events.outbox` writes events to an outbox store in the same transaction as your data, and a relay publishes what committed. `stratae.backoff` holds the backoff values the relay's retries and polling share.
 
 ```bash
 pip install "stratae[fastapi]"

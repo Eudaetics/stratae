@@ -7,14 +7,13 @@ getting-started
 context
 checks
 database
-outbox
 integrations/index
 ```
 
 New to Stratae? See [Getting Started](getting-started) for installation and examples, then the additional tutorials for each module to see more in-depth documentation.
 ## The core
 
-[Dependency Injection](../apidocs/stratae.depends/stratae.depends), [Lifecycle](../apidocs/stratae.lifecycle/stratae.lifecycle), and [Events](../apidocs/stratae.events/stratae.events) are the core elements and are fully independent. Read whichever one matches the problem you have.
+[Dependency Injection](../apidocs/stratae.depends/stratae.depends) and [Lifecycle](../apidocs/stratae.lifecycle/stratae.lifecycle) are the core elements and are fully independent. Read whichever one matches the problem you have.
 
 ### Dependency Injection
 
@@ -70,37 +69,9 @@ processed 2 items: ['order-1', 'order-2']
 ```
 ````
 
-### Events
-
-[Events](../apidocs/stratae.events/stratae.events) decouples code that produces an event from whatever handles it. Each dispatch pattern is an event class taking a payload schema: `PubSub(Schema)` for fire-and-forget, `Request(Schema, reply=Reply)` for exactly one responder. Bind the result to a bus, then register handlers separately from wherever the event gets triggered.
-
-````{example} Publishing and handling an order event
-```{code-block} python
-from stratae.events import DirectBus, PubSub
-
-class OrderPlaced:
-    def __init__(self, order_id: str) -> None:
-        self.order_id = order_id
-
-order_placed = PubSub(OrderPlaced)
-
-bus = DirectBus()
-notify_order_placed = bus.bind(order_placed, factory=OrderPlaced)
-
-@bus.handle(order_placed)
-def send_confirmation_email(event: OrderPlaced) -> None:
-    print(f"Confirmation sent for order {event.order_id}")
-
-notify_order_placed(order_id="A1001")
-```
-```{output}
-Confirmation sent for order A1001
-```
-````
-
 ## Utilities
 
-Standalone, no dependency on the core three or on each other:
+Standalone, no dependency on the core two or on each other:
 
 - [Context](context.md) carries per-task state through a call stack without passing it explicitly. It's often used as a Dependency Injection provider itself, e.g. injecting the current user or tenant from a context-backed value.
 - [Checks](checks.md) runs a set of preconditions and raises if they don't hold. It's a natural fit for a Dependency Injection provider that exists only for its side effect (raising), not a return value. However, checks are useful well beyond that.
@@ -108,7 +79,6 @@ Standalone, no dependency on the core three or on each other:
 ## Recipes
 
 - [A database session per scope](database.md) gives each request or message its own transaction. It commits before the response or the ack, and rolls back on any failure. It needs nothing but Lifecycle resources.
-- [An outbox store on SQLAlchemy](outbox.md) keeps outbox records in the same database as your data, so each record commits with the change it describes.
 
 ## Integrations
 
@@ -127,14 +97,6 @@ Use [Dependency Injection](../apidocs/stratae.depends/stratae.depends) and `over
 
 :::{dropdown} I need authorization guards on business logic or an HTTP endpoint.
 Use [Checks](checks.md)'s `require` decorator, or a check as a Dependency Injection provider, to guard any callable with permission checks that raise before it runs.
-:::
-
-:::{dropdown} I need to trigger several side effects (an email, a cache invalidation, an analytics event) without hard-coding them together.
-Use [Events](../apidocs/stratae.events/stratae.events)'s `PubSub` dispatch pattern: define the event once, then register each side effect as an independent handler.
-:::
-
-:::{dropdown} I need an event published only if my transaction commits.
-Use the [outbox](../apidocs/stratae.events/stratae.events.outbox). It writes the event as a record in your transaction, so a rollback drops it. A relay publishes committed records afterwards, under their original message ids.
 :::
 
 :::{dropdown} I need a database transaction per request or message.

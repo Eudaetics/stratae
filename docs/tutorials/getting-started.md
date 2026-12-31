@@ -1,7 +1,7 @@
 # Getting Started
 
 
-Stratae is made of three primary independent modules: [Dependency Injection](../apidocs/stratae.depends/stratae.depends), [Lifecycle](../apidocs/stratae.lifecycle/stratae.lifecycle), and [Events](../apidocs/stratae.events/stratae.events), plus [Checks](checks.md) and [Context](context.md) utilities.
+Stratae is made of two primary independent modules, [Dependency Injection](../apidocs/stratae.depends/stratae.depends) and [Lifecycle](../apidocs/stratae.lifecycle/stratae.lifecycle), plus [Checks](checks.md) and [Context](context.md) utilities.
 
 ## Install
 
@@ -23,7 +23,7 @@ pip install stratae
 
 ## Example
 
-The example below builds a small script that stores and lists users in a sqlite database, introducing Lifecycle, Dependency Injection, and Events in turn.
+The example below builds a small script that stores and lists users in a sqlite database, introducing Lifecycle and then Dependency Injection.
 
 ### Lifecycle
 
@@ -40,7 +40,6 @@ job = Scope("job")
 def get_connection():
     conn = sqlite3.connect(":memory:")
     conn.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
-    conn.execute("CREATE TABLE audit_log (admin TEXT, name TEXT)")
     try:
         yield conn
         conn.commit()
@@ -116,59 +115,6 @@ with job:
 
 `add_user` and `list_users` depend on `get_cursor` the same way. Neither one takes a connection as a parameter, or calls `get_connection` directly. They only ever see a `sqlite3.Cursor`.
 
-### Events
-
-So far `add_user` and `list_users` talk straight to the database: each grabs a `Cursor` and runs its query itself. `stratae.events` can pull the reactions to those actions out into their own handlers. Once `add_user` inserts a row, it fires a `PubSub` event, `UserAdded`, and anything that needs to react subscribes to it instead of being called directly. `list_users` shows the other event pattern, `Request`: it dispatches a request instead of querying the cursor itself, and exactly one handler, `fetch_users`, answers it and returns the rows.
-
-````{example} Notifying that a user was added
-```{code-block} python
-from stratae.context import Context
-from stratae.events import DirectBus, PubSub, Request
-
-class UserAdded:
-    def __init__(self, name: str) -> None:
-        self.name = name
-
-user_added_event = PubSub(UserAdded)
-users_requested = Request(reply=list[tuple[int, str]], name="users_requested")
-
-bus = DirectBus()
-notify_user_added = bus.bind(user_added_event, factory=UserAdded)
-list_users = bus.bind(users_requested)
-
-current_user = Context[str]("cur_user")
-type CurrentUser = Annotated[str, Depends(current_user)]
-
-@inject
-def add_user(name: str, cursor: Cursor) -> None:
-    cursor.execute("INSERT INTO users (name) VALUES (?)", (name,))
-    notify_user_added(name)
-
-@bus.handle(user_added_event)
-@inject
-def record_audit(added: UserAdded, cursor: Cursor, admin: CurrentUser) -> None:
-    cursor.execute(
-        "INSERT INTO audit_log (admin, name) VALUES (?, ?)",
-        (admin, added.name)
-    )
-
-@bus.handle(users_requested)
-@inject
-def fetch_users(cursor: Cursor) -> list[tuple[int, str]]:
-    return cursor.execute("SELECT id, name FROM users").fetchall()
-
-with job, current_user.use("Steve"):
-    add_user(name="Alice")
-    add_user(name="Bob")
-    print(list_users())
-```
-```{output}
-[(1, 'Alice'), (2, 'Bob')]
-```
-````
-
-An event defines its shape independent of any bus. Its class is the dispatch pattern, `PubSub` for fire-and-forget or `Request` for request/reply, and it takes the payload schema it carries: `PubSub(Schema)`, or `Request(Schema, reply=Reply)`. `bus.bind(event, factory=...)` is a shortcut for `bus.emit`. It fixes the event. It returns a callable that emits it on the bus. `factory` is optional. Given one, as shown in `notify_user_added`, the callable builds the payload from its arguments; without one, it takes an already-built instance of the event's schema directly. Adding additional behavior, such as sending a welcome email, means registering a new handler instead of editing `add_user`. `list_users` shows the same shape on the read side. Calling it dispatches a `Request`, and `fetch_users` is the handler that answers it and returns the rows.
-
 ## Conclusion
 
-With Lifecycle, Injection, and Events in place, extending this script is a matter of adding, not editing: a new handler can subscribe to `user_added_event` without touching `persist_user`, and a new provider can replace `get_connection` without touching `add_user` or `list_users`.
+With Lifecycle and Injection in place, extending this script is a matter of adding, not editing: a new function can use the same cursor by declaring a `cursor: Cursor` parameter, and a new provider can replace `get_connection` without touching `add_user` or `list_users`.

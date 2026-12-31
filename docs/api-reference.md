@@ -1,6 +1,6 @@
 # API Reference
 
-Stratae is organized around three core tools: dependency injection, lifecycle management, and events. Some additional supporting modules are also included to provide additional utility.
+Stratae is organized around two core tools: dependency injection and lifecycle management. Some additional supporting modules are also included to provide additional utility.
 
 ## Core
 
@@ -94,36 +94,6 @@ closing
 
 {doc}`Full reference <apidocs/stratae.lifecycle/stratae.lifecycle>`
 
-### Events
-
-Event definitions, bound-event facades, and dispatch protocols for pub/sub and request/reply messaging.
-
-````{example} Dispatching a pub/sub event through an in-process bus
-```{code-block} python
-from stratae.events import DirectBus, PubSub
-
-class OrderPlaced:
-    def __init__(self, order_id: int) -> None:
-        self.order_id = order_id
-
-order_placed_event = PubSub(OrderPlaced)
-
-bus = DirectBus()
-place_order = bus.bind(order_placed_event, factory=OrderPlaced)
-
-@bus.handle(order_placed_event)
-def notify_shipping(order: OrderPlaced) -> None:
-    print(f"shipping notified for order {order.order_id}")
-
-place_order(order_id=42)
-```
-```{output}
-shipping notified for order 42
-```
-````
-
-{doc}`Full reference <apidocs/stratae.events/stratae.events>`
-
 ## Supporting modules
 
 ### Context
@@ -157,37 +127,27 @@ acting as user 42
 
 ### Middleware
 
-Middleware wraps a scope's activations, or a bus's emits and handler calls. A bus's middleware takes the call and `next`, the rest of the chain, as web frameworks' middleware does. A scope's middleware is a generator function, given the scope, which yields once while the activation runs, as a lifespan or a fixture does.
+Middleware wraps a scope's activations. It's a generator function, given the scope, which yields once while the activation runs, as a lifespan or a fixture does.
 
-````{example} Middleware around a scope's activations and a bus's emits
+````{example} Middleware around a scope's activations
 ```{code-block} python
-from stratae.events import DirectBus, Middleware, PubSub
 from stratae.lifecycle import Scope
 
-def logged_scope(scope):
+def logged(scope):
     print(f"enter {scope.name}")
     try:
         yield
     finally:
         print(f"exit {scope.name}")
 
-def logged_emit(call, next):
-    print(f"emit {call.event.name}")
-    return next(call)
-
-class Ping:
-    pass
-
-ping = PubSub(Ping)
-work = Scope("work", middleware=(logged_scope,))
-bus = DirectBus(middleware=Middleware(publish=(logged_emit,)))
+work = Scope("work", middleware=(logged,))
 
 with work:
-    bus.emit(ping, Ping())
+    print("working")
 ```
 ```{output}
 enter work
-emit Ping
+working
 exit work
 ```
 ````
@@ -255,7 +215,7 @@ False
 
 ### Kind
 
-Whether an owner awaits what it runs, as a value of facts. `SYNC` doesn't await, and `ASYNC` does. The events buses, bindings and middleware each pick what differs by rules from a kind's facts, so a kind defined by its facts is treated as the built-in one with the same facts.
+Whether something awaits the calls it runs, as a value of facts. `SYNC` doesn't await, and `ASYNC` does. Scopes pick what differs between the two by rules from a kind's facts.
 
 ````{example} Choosing by a kind's facts
 ```{code-block} python
@@ -274,7 +234,7 @@ True
 
 ### Backoff
 
-How long to wait after each failure, as a value. `delay(n)` is the wait after the nth failure in a row, or `None` once there are no retries left. A backoff holds no progress of its own, so whatever retries keeps the count. The outbox relay takes one for its retries and one for its polling. `Exponential` never runs out, and `Limited` gives any backoff a number of retries.
+How long to wait after each failure, as a value. `delay(n)` is the wait after the nth failure in a row, or `None` once there are no retries left. A backoff holds no progress of its own, so whatever retries keeps the count. `Exponential` never runs out, and `Limited` gives any backoff a number of retries.
 
 ````{example} Retrying after 30 seconds, doubling to an hour, then giving up
 ```{code-block} python
@@ -301,7 +261,6 @@ Bridges between Stratae and third-party tools. FastAPI and Starlette get lifecyc
 
 depends <apidocs/stratae.depends/stratae.depends>
 lifecycle <apidocs/stratae.lifecycle/stratae.lifecycle>
-events <apidocs/stratae.events/stratae.events>
 checks <apidocs/stratae.checks/stratae.checks>
 callables <apidocs/stratae.callables/stratae.callables>
 kind <apidocs/stratae.kind/stratae.kind>
