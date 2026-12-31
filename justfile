@@ -26,7 +26,7 @@ docs:
     uv run sphinx-build -b html docs site
 
 test-lowest:
-    uv run --isolated --resolution lowest-direct --all-extras pytest --no-cov
+    uv run --isolated --resolution lowest-direct --all-extras --group test pytest --no-cov
 
 radon-cc:
     uv run radon cc stratae -n C
