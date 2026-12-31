@@ -142,8 +142,7 @@ stratae/                # The package
 ├── context.py          # Context variables
 ├── depends/            # Dependency injection
 ├── integrations/       # FastAPI and Starlette
-├── lifecycle/          # Scopes, cached resources and scope middleware
-└── middleware.py       # The (call, next) middleware chain
+└── lifecycle/          # Scopes, cached resources and scope middleware
 tests/
 ├── unit/               # Tests for each module
 ├── integration/        # Tests against web frameworks

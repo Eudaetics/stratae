@@ -27,8 +27,8 @@ from stratae.lifecycle._middleware import (
     _gives_async_generator,  # pyright: ignore[reportPrivateUsage]
     _gives_generator,  # pyright: ignore[reportPrivateUsage]
 )
+from stratae.lifecycle.exceptions import MiddlewareKindError
 from stratae.lifecycle.scope import AsyncScope, AsyncScopeMiddleware, Scope, ScopeMiddleware
-from stratae.middleware import MiddlewareKindError
 
 
 def _sync(scope: AsyncScope) -> Generator[None]:

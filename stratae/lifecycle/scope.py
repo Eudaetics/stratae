@@ -52,12 +52,12 @@ runs async generator functions too, which is why its `activate()` is awaited, as
 `deactivate()` is. Like a resource, a middleware must yield exactly once, and raises
 {py:exc}`ResourceGeneratorError <stratae.lifecycle.exceptions.ResourceGeneratorError>` when it
 doesn't. Anything else is refused with
-{py:exc}`MiddlewareKindError <stratae.middleware.MiddlewareKindError>` when the scope is built,
-as its code says. A decorated function is read through its decorator, as `functools.wraps`
-exposes it. So a decorator that returns the generator, such as a tracing wrapper, works. What a
-decorator returns is only known once it's called. So each activation checks it. A
-`@contextmanager` function's context manager is refused there, with `MiddlewareKindError`.
-The middleware types refuse it too, so a type checker catches it first.
+{py:exc}`MiddlewareKindError <stratae.lifecycle.exceptions.MiddlewareKindError>` when the
+scope is built, as its code says. A decorated function is read through its decorator,
+as `functools.wraps` exposes it. So a decorator that returns the generator, such as a
+tracing wrapper, works. What a decorator returns is only known once it's called. So each
+activation checks it. A `@contextmanager` function's context manager is refused there, with
+`MiddlewareKindError`. The middleware types refuse it too, so a type checker catches it first.
 
 ````{example} Timing each unit of work, and reporting how it ended
 ```{code-block} python

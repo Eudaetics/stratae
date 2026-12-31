@@ -92,6 +92,31 @@ closing
 ```
 ````
 
+Middleware wraps a scope's activations. It's a generator function, given the scope, which yields once while the activation runs, as a lifespan or a fixture does.
+
+````{example} Middleware around a scope's activations
+```{code-block} python
+from stratae.lifecycle import Scope
+
+def logged(scope):
+    print(f"enter {scope.name}")
+    try:
+        yield
+    finally:
+        print(f"exit {scope.name}")
+
+work = Scope("work", middleware=(logged,))
+
+with work:
+    print("working")
+```
+```{output}
+enter work
+working
+exit work
+```
+````
+
 {doc}`Full reference <apidocs/stratae.lifecycle/stratae.lifecycle>`
 
 ## Supporting modules
@@ -124,35 +149,6 @@ acting as user 42
 ````
 
 {doc}`Full reference <apidocs/stratae.context/stratae.context>`
-
-### Middleware
-
-Middleware wraps a scope's activations. It's a generator function, given the scope, which yields once while the activation runs, as a lifespan or a fixture does.
-
-````{example} Middleware around a scope's activations
-```{code-block} python
-from stratae.lifecycle import Scope
-
-def logged(scope):
-    print(f"enter {scope.name}")
-    try:
-        yield
-    finally:
-        print(f"exit {scope.name}")
-
-work = Scope("work", middleware=(logged,))
-
-with work:
-    print("working")
-```
-```{output}
-enter work
-working
-exit work
-```
-````
-
-{doc}`Full reference <apidocs/stratae.middleware/stratae.middleware>`
 
 ### Checks
 
@@ -247,6 +243,5 @@ checks <apidocs/stratae.checks/stratae.checks>
 callables <apidocs/stratae.callables/stratae.callables>
 kind <apidocs/stratae.kind/stratae.kind>
 context <apidocs/stratae.context/stratae.context>
-middleware <apidocs/stratae.middleware/stratae.middleware>
 integrations <apidocs/stratae.integrations/stratae.integrations>
 ```

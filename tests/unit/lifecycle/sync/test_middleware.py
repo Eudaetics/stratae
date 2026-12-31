@@ -42,13 +42,13 @@ import pytest
 from stratae.lifecycle.exceptions import (
     EndedDuringEntryError,
     MiddlewareError,
+    MiddlewareKindError,
     NothingToDeactivateError,
     ResourceDidNotStopError,
     ResourceDidNotYieldError,
     ScopeActivationError,
 )
 from stratae.lifecycle.scope import Scope
-from stratae.middleware import MiddlewareKindError
 
 
 class _Refused(RuntimeError):
