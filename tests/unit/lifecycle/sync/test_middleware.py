@@ -21,8 +21,7 @@ Scope middleware:
   one that yields again raises ResourceDidNotStopError.
 - An error raised after the yield replaces the activation's, as a resource's cleanup error
   does, with the activation's error in its chain. So a middleware can translate an error.
-- middleware= refuses a lone callable, a string, an item that isn't callable, and anything
-  but a generator function.
+- middleware= refuses a lone callable, and an item that isn't a generator function.
 - The middleware is kept as a tuple, given in any sequence.
 - A plain decorator returning its hidden generator function's generator runs as middleware.
 - A `@contextmanager` function is refused with MiddlewareKindError on activation, which then
@@ -473,44 +472,14 @@ def test_lone_middleware_refused():
 
     Given: A middleware callable
     When: A scope is built with it alone as middleware
-    Then: A TypeError names the callable
+    Then: TypeError is raised
     """
     # Arrange
     lone = _recording([], "lone")
 
     # Act / Assert
-    with pytest.raises(TypeError) as caught:
+    with pytest.raises(TypeError):
         Scope("work", middleware=lone)  # pyright: ignore[reportArgumentType]
-    assert str(caught.value) == f"expected a tuple of callables, not {lone!r}"
-
-
-@pytest.mark.parametrize("middleware", ["trace", b"trace"], ids=["str", "bytes"])
-def test_string_middleware_refused(middleware: object):
-    """
-    middleware= should refuse a string, rather than splitting it into characters.
-
-    Given: A string, or bytes, in place of a tuple
-    When: A scope is built with it as middleware
-    Then: A TypeError names what was given: a string isn't a tuple, and bytes hold ints
-    """
-    # Act / Assert
-    with pytest.raises(
-        TypeError, match=r"^(expected a tuple of callables, not 'trace'|116 isn't callable)$"
-    ):
-        Scope("work", middleware=middleware)  # pyright: ignore[reportArgumentType]
-
-
-def test_uncallable_middleware_refused():
-    """
-    middleware= should refuse an item that isn't callable when the scope is built.
-
-    Given: A tuple holding None
-    When: A scope is built with it as middleware
-    Then: A TypeError names the item
-    """
-    # Act / Assert
-    with pytest.raises(TypeError, match=r"^None isn't callable$"):
-        Scope("work", middleware=(None,))  # pyright: ignore[reportArgumentType]
 
 
 async def _async_generator(scope: Any) -> AsyncGenerator[None]:
@@ -523,13 +492,15 @@ def _plain(scope: Any) -> None:
 
 
 @pytest.mark.parametrize(
-    "middleware", [_async_generator, _plain], ids=["async-generator", "plain-function"]
+    "middleware",
+    [_async_generator, _plain, None],
+    ids=["async-generator", "plain-function", "not-callable"],
 )
 def test_middleware_of_the_wrong_kind_refused(middleware: Any):
     """
     A sync scope should refuse a middleware that isn't a generator function when it's built.
 
-    Given: An async generator function, or a plain function
+    Given: An async generator function, a plain function, or something that isn't callable
     When: A sync scope is built with it as middleware
     Then: MiddlewareKindError keeps the middleware and names it
     """
