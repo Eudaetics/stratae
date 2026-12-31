@@ -145,6 +145,8 @@ target user access granted
 
 If any check inside `any_of`/`all_of` is async, the combination it returns is itself async, and can only be run via `check_async` (or nested inside another async group). The "async-ness" is contagious upward through the composition.
 
+Given no checks, `any_of` and `all_of` raise `NoChecksError` when they're called, because the combination would always pass. If a list of checks can rightly be empty, say so with `all_of(*checks, allow_empty=True)`, which then makes a check that passes.
+
 ## An authentication example
 
 `mode="any"` fits a precondition with more than one valid way to satisfy it, where it doesn't matter which one does. A user is authenticated whether they passed a password or an SSO token, and nothing downstream needs to know which.
