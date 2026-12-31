@@ -2,8 +2,8 @@
 Inspecting callables.
 
 {py:func}`is_async_callable` tells whether calling something gives a coroutine. Stratae uses
-it wherever it treats sync and async callables differently: checks, dependencies and cached
-functions. Libraries built on Stratae can use it to make the same choices the same way.
+it wherever it treats sync and async callables differently: checks, dependencies and Starlette
+endpoints. Libraries built on Stratae can use it to make the same choices the same way.
 
 {py:func}`call_result` tells what calling something gives: a value, a coroutine, a generator or an
 async generator, as a {py:class}`Gives`. It looks through the same shapes as
