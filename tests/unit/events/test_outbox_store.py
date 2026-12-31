@@ -1,17 +1,11 @@
 """
-Store contract tests, run against every outbox store Stratae ships or documents.
-
-Each test runs against the in-memory store, and against the SQLAlchemy store from the
-"An outbox store on SQLAlchemy" tutorial. That store is loaded from the tutorial's own code
-blocks, so the recipe readers copy is the code under test.
+Store contract tests, run against the in-memory outbox store.
 
 This test suite verifies the following behaviors:
 
 - A record added in a unit of work that commits is claimable, with every field as written.
 - A record's headers come back as they were added: text, numbers, booleans, timestamps, lists
   and tables, a timestamp inside a table included. Text that looks like a timestamp stays text.
-- The SQLAlchemy store refuses a header value it can't hold, such as bytes, when the record is
-  added, and the unit of work keeps nothing.
 - A record added in a unit of work that rolls back is never kept.
 - A claim returns due records oldest first, up to its limit; a record not yet due waits.
 - A claimed record isn't claimed again until it's rescheduled.
@@ -29,19 +23,15 @@ This test suite verifies the following behaviors:
 """
 
 import random
-from collections.abc import AsyncGenerator, AsyncIterator, Sequence
+from collections.abc import AsyncGenerator, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from inspect import isawaitable
-from pathlib import Path
 from typing import Any, Protocol
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy.exc import StatementError
-from sybil import Sybil
-from sybil.parsers.myst import PythonCodeBlockParser
 
 from stratae.events import Envelope, EnvelopeFactory
 from stratae.events.outbox import (
@@ -53,7 +43,6 @@ from stratae.events.outbox import (
 )
 from stratae.events.outbox import _claimable as claimable  # pyright: ignore[reportPrivateUsage]
 
-_RECIPE = Path(__file__).parents[3] / "docs" / "tutorials" / "outbox.md"
 _ENVELOPES = EnvelopeFactory()
 
 
@@ -83,40 +72,10 @@ class _MemoryHarness:
         return store.transaction()
 
 
-class _RecipeHarness:
-    """The tutorial's SQLAlchemy store, inside the tutorial's own application scope."""
-
-    def __init__(self, recipe: dict[str, Any]) -> None:
-        self._recipe = recipe
-
-    def store(self, lease: float = 60.0) -> OutboxStore:
-        recipe = self._recipe
-        return recipe["SqlAlchemyOutboxStore"](
-            recipe["get_session"], recipe["get_sessionmaker"], lease=lease
-        )
-
-    def unit(self, store: OutboxStore) -> AbstractAsyncContextManager[None]:
-        return self._recipe["work"]
-
-
-def _load_recipe() -> dict[str, Any]:
-    """Evaluate the tutorial's setup blocks with Sybil, as its doc tests do; skip its examples."""
-    document = Sybil(parsers=[PythonCodeBlockParser()]).parse(_RECIPE)
-    for example in document.examples():
-        if "asyncio.run(" not in str(example.parsed):
-            example.evaluate()
-    return document.namespace
-
-
-@pytest.fixture(params=["memory", "sqlalchemy"])
-async def harness(request: pytest.FixtureRequest) -> AsyncIterator[_Harness]:
-    """Yield a harness for each store, with the recipe's application scope active."""
-    if request.param == "memory":
-        yield _MemoryHarness()
-        return
-    recipe = _load_recipe()
-    async with recipe["application"]:
-        yield _RecipeHarness(recipe)
+@pytest.fixture
+def harness() -> _Harness:
+    """Provide the in-memory store's harness."""
+    return _MemoryHarness()
 
 
 async def _call(result: Any) -> Any:
@@ -217,26 +176,6 @@ async def test_headers_come_back_as_added(harness: _Harness):
     assert {name: type(claimed.message.headers[name]) for name in headers} == {
         name: type(value) for name, value in headers.items()
     }
-
-
-@pytest.mark.parametrize("harness", ["sqlalchemy"], indirect=True)
-async def test_header_store_cannot_hold_refused(harness: _Harness):
-    """
-    The SQLAlchemy store should refuse a header value it can't hold.
-
-    Given: A record whose headers hold bytes
-    When: It's added in a unit of work
-    Then: Adding it raises, naming the type, and no record is kept
-    """
-    # Arrange
-    store = harness.store()
-    message = _message(1, headers={"x-digest": b"\x00\x01"})
-
-    # Act / Assert
-    with pytest.raises(StatementError, match="bytes is not JSON serializable"):
-        async with _added(harness, store, message):
-            pass
-    assert await _claim(store) == []
 
 
 async def test_rolled_back_record_never_kept(harness: _Harness):

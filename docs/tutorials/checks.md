@@ -176,7 +176,7 @@ authenticated
 
 ## Integrations
 
-`checks` composes with the rest of stratae. A check is just a callable, so it slots into injected dependencies, scoped resources, and event handlers without any special glue. It fits into external frameworks just as easily.
+`checks` composes with the rest of stratae. A check is just a callable, so it slots into injected dependencies and scoped resources without any special glue. It fits into external frameworks just as easily.
 
 ### Stratae modules
 
@@ -255,65 +255,18 @@ processing order 42
 ```
 ````
 
-`require` doesn't care that the function it wraps is registered as an event handler either. Stack it closer to the function than `@bus.handle`, so the check runs before the handler body. A failing check surfaces through the bus's normal failure handling: `DirectBus` wraps any failing `PubSub` handler in an `ExceptionGroup`, so the check's `AssertionError` shows up there instead of on its own.
+All three compose without any special-casing. `application` caches an account store. `request` resolves the current user from it as an injected dependency. `@inject` collapses that whole chain into the zero-argument check `require` expects. The check then guards a plain function, as in the examples above, just built from a longer dependency chain.
 
-````{example} Guarding an event handler with require
-```{code-block} python
-from types import SimpleNamespace
-from stratae.checks import require
-from stratae.events import DirectBus, PubSub
-
-class OrderPlaced:
-    def __init__(self, order_id: int) -> None:
-        self.order_id = order_id
-
-store = SimpleNamespace(accepting_orders=False)
-bus = DirectBus()
-order_placed = PubSub(OrderPlaced)
-place_order = bus.bind(order_placed, factory=OrderPlaced)
-
-def accepting_orders() -> None:
-    assert store.accepting_orders, "not accepting orders"
-
-@bus.handle(order_placed)
-@require(accepting_orders)
-def _(order: OrderPlaced) -> None:
-    print(f"processing order {order.order_id}")
-
-try:
-    place_order(order_id=42)
-except ExceptionGroup as exc:
-    print("rejected:", exc.exceptions[0])
-
-store.accepting_orders = True
-place_order(order_id=42)
-```
-```{output}
-rejected: not accepting orders
-processing order 42
-```
-````
-
-All three compose without any special-casing. `application` caches an account store; `request` resolves the current user from it as an injected dependency; `@inject` collapses that whole chain into the zero-argument check `require` expects. The same admin check then guards an `events` handler exactly like the standalone example above, just built from a longer dependency chain.
-
-````{example} Combining depends, lifecycle, and events
+````{example} Combining depends, lifecycle, and checks
 ```{code-block} python
 from types import SimpleNamespace
 from typing import Annotated
 from stratae.checks import require
 from stratae.depends import Depends, inject
-from stratae.events import DirectBus, PubSub
 from stratae.lifecycle import Scope
-
-class RefundIssued:
-    def __init__(self, order_id: int) -> None:
-        self.order_id = order_id
 
 application = Scope("application", isolation="shared")
 request = Scope("request", requires=application)
-bus = DirectBus()
-refund_issued = PubSub(RefundIssued)
-issue_refund = bus.bind(refund_issued, factory=RefundIssued)
 
 @application.cache()
 def get_accounts() -> dict[str, SimpleNamespace]:
@@ -335,18 +288,17 @@ type CurrentUser = Annotated[SimpleNamespace, Depends(get_current_user)]
 def is_admin(user: CurrentUser) -> None:
     assert user.is_admin, "not an admin"
 
-@bus.handle(refund_issued)
 @require(is_admin)
-def _(refund: RefundIssued) -> None:
-    print(f"refunding order {refund.order_id}")
+def issue_refund(order_id: int) -> None:
+    print(f"refunding order {order_id}")
 
 current_user_id = "alice"
 with application:
     with request:
         try:
             issue_refund(order_id=42)
-        except ExceptionGroup as exc:
-            print("rejected:", exc.exceptions[0])
+        except AssertionError as exc:
+            print("rejected:", exc)
 
     current_user_id = "bob"
     with request:

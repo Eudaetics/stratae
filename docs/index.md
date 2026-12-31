@@ -1,6 +1,6 @@
 # Stratae
 
-A developer toolkit for Python 3.13+, not a framework: dependency injection, lifecycle-scoped caching/cleanup, and event handling. Each piece is simple enough to use alone, or compose them together to build features like A/B testing, feature flags, or multi-tenancy.
+A developer toolkit for Python 3.13+, not a framework: dependency injection and lifecycle-scoped caching/cleanup. Each piece is simple enough to use alone, or compose them together to build features like A/B testing, feature flags, or multi-tenancy.
 
 ::::{container} hero-buttons
 
@@ -46,10 +46,10 @@ Cache expensive calls and clean up resources automatically. You decide where a s
 :::
 
 :::{grid-item-card}
-:link: apidocs/stratae.events/stratae.events.html
-:header: {octicon}`mail;1.2em` **Events**
+:link: tutorials/integrations/index.html
+:header: {octicon}`link;1.2em` **Integrations**
 
-Decouple your code with events, in-process by default. Both pub/sub and request/reply are built in. The same code can send distributed messages later, no rewrite needed.
+FastAPI and Starlette routes that open a scope around each request or WebSocket connection. Resources clean up when it ends, even if it failed.
 :::
 
 :::{grid-item-card}
@@ -70,7 +70,7 @@ No framework required. Every piece is a plain callable. It drops into a script, 
 :link: tutorials/getting-started.html
 :header: {octicon}`unlock;1.2em` **No Lock-In**
 
-There is no container to stand up first. Add dependency injection, scoping, or events only where needed. Remove it the same way, piece by piece, without a larger rewrite.
+There is no container to stand up first. Add dependency injection or scoping only where needed. Remove it the same way, piece by piece, without a larger rewrite.
 :::
 
 ::::
