@@ -207,7 +207,6 @@ from collections.abc import Callable, Hashable
 from types import TracebackType
 from typing import Literal, NoReturn, cast, get_args, overload
 
-from stratae.callables import checked_callables
 from stratae.lifecycle._decorators import AsyncCacheDecorator, CacheDecorator
 from stratae.lifecycle._middleware import (
     AsyncGeneratorFn,
@@ -316,15 +315,13 @@ class BaseScope[Middleware]:
             Each is called with the scope, and yields once. See the module docs.
         :raises LifecycleConfigurationError: If `isolation` or `storage` is invalid, a shared
             scope requires a context scope, or a shared scope takes `threads=True`.
-        :raises TypeError: If `middleware` is a single callable or a string, or holds something
-            that isn't callable.
         :raises MiddlewareKindError: If a middleware isn't a generator function the scope can
             run.
         """
         _validate_types(name, isolation, storage)
         _validate_threads(name, isolation, threads)
         _validate_requires(name, isolation, requires)
-        self._middleware = checked_callables(middleware)
+        self._middleware = tuple(middleware)
         self._build_layers()
         self._plain = requires is None and not self._middleware
 

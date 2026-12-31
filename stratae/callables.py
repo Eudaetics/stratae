@@ -14,10 +14,6 @@ something else, since that callable may still give it.
 the callable `is_async_callable` inspects, and the one to check for its kind, such as whether
 it's a function.
 
-{py:func}`checked_callables` checks a tuple of callables Stratae is given, such as hooks or
-middleware. It refuses a lone callable or a string with {py:exc}`NotATupleError`, and an item
-that isn't callable with {py:exc}`NotCallableError`. Both are `TypeError`s.
-
 {py:class}`SyncFn` and {py:class}`AsyncFn` type a callable that takes either kind, by what
 its call gives: its result, or an awaitable of it. A parameter typed as their union is
 narrowed by `is_async_callable` both ways: to `AsyncFn` when it's true, and to `SyncFn` when
@@ -55,7 +51,7 @@ False
 The last is false because calling `Client` builds an instance; it doesn't give a coroutine.
 """
 
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable
 from enum import Enum
 from functools import partial
 from inspect import isasyncgenfunction, iscoroutinefunction, isgeneratorfunction, unwrap
@@ -174,60 +170,3 @@ def call_result(fn: Callable[..., object]) -> CallResult:
     inner = unwrap(target)
     hidden = Gives.VALUE if inner is target else _gives(inner)
     return CallResult(hidden, hidden=hidden is not Gives.VALUE)
-
-
-class NotATupleError(TypeError):
-    """Raised when a single callable or a string is given in place of a tuple of callables."""
-
-    value: object
-    """What was given in place of the tuple."""
-
-    def __init__(self, value: object) -> None:
-        """
-        Keep what was given, as the error's only argument.
-
-        :param value: What was given in place of the tuple.
-        """
-        super().__init__(value)
-        self.value = value
-
-    def __str__(self) -> str:
-        """Name what was given."""
-        return f"expected a tuple of callables, not {self.value!r}"
-
-
-class NotCallableError(TypeError):
-    """Raised when a tuple of callables holds something that isn't callable."""
-
-    item: object
-    """The item that isn't callable."""
-
-    def __init__(self, item: object) -> None:
-        """
-        Keep the item, as the error's only argument.
-
-        :param item: The item that isn't callable.
-        """
-        super().__init__(item)
-        self.item = item
-
-    def __str__(self) -> str:
-        """Name the item."""
-        return f"{self.item!r} isn't callable"
-
-
-def checked_callables[T](items: Iterable[T], /) -> tuple[T, ...]:
-    """
-    Return the callables given as a tuple, refusing a single callable, a string, or a non-callable.
-
-    :param items: The callables as given, in any iterable.
-    :raises TypeError: If it's a single callable or a string, or an item isn't callable.
-    """
-    # A string would otherwise be split into its characters.
-    if callable(items) or isinstance(items, str):
-        raise NotATupleError(items)
-    checked = tuple(items)
-    for item in checked:
-        if not callable(item):
-            raise NotCallableError(item)
-    return checked
