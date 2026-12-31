@@ -232,24 +232,6 @@ True
 
 {doc}`Full reference <apidocs/stratae.kind/stratae.kind>`
 
-### Backoff
-
-How long to wait after each failure, as a value. `delay(n)` is the wait after the nth failure in a row, or `None` once there are no retries left. A backoff holds no progress of its own, so whatever retries keeps the count. `Exponential` never runs out, and `Limited` gives any backoff a number of retries.
-
-````{example} Retrying after 30 seconds, doubling to an hour, then giving up
-```{code-block} python
-from stratae.backoff import Exponential, Limited
-
-retry = Limited(Exponential(30, cap=3600), retries=9)
-print(retry.delay(1), retry.delay(9), retry.delay(10))
-```
-```{output}
-30.0 3600.0 None
-```
-````
-
-{doc}`Full reference <apidocs/stratae.backoff/stratae.backoff>`
-
 ### Integrations
 
 Bridges between Stratae and third-party tools. FastAPI and Starlette get lifecycle-scoped routes.
@@ -266,6 +248,5 @@ callables <apidocs/stratae.callables/stratae.callables>
 kind <apidocs/stratae.kind/stratae.kind>
 context <apidocs/stratae.context/stratae.context>
 middleware <apidocs/stratae.middleware/stratae.middleware>
-backoff <apidocs/stratae.backoff/stratae.backoff>
 integrations <apidocs/stratae.integrations/stratae.integrations>
 ```
