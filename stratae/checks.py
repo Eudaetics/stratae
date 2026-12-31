@@ -125,6 +125,17 @@ class AsyncCheckOnSyncError(TypeError):
         )
 
 
+class NoChecksError(TypeError):
+    """Raised when {py:func}`any_of` or {py:func}`all_of` is given no checks to combine."""
+
+    def __init__(self, name: str) -> None:
+        """:param name: The function given no checks."""
+        super().__init__(
+            f"{name}() was given no checks, so what it makes would always pass. "
+            "If that's intended, pass allow_empty=True"
+        )
+
+
 def check(*checks: _Check, mode: CheckMode = "all") -> None:
     """
     Run sync checks in order.
@@ -202,27 +213,35 @@ def _combined(checks: tuple[_Check, ...], mode: CheckMode) -> _Check:
     return combined
 
 
-def any_of(*checks: _Check) -> _Check:
+def any_of(*checks: _Check, allow_empty: bool = False) -> _Check:
     """
     Combine checks into one that passes if any of them does.
 
     The result is async if any check is async, and then needs {py:func}`check_async`.
 
     :param checks: Zero-argument callables to try in order.
+    :param allow_empty: Whether to accept no checks, making a check that always passes.
     :returns: A check raising {py:exc}`CheckFailures` with all failures if none pass.
+    :raises NoChecksError: If given no checks, unless `allow_empty` is set.
     """
+    if not checks and not allow_empty:
+        raise NoChecksError("any_of")
     return _combined(checks, "any")
 
 
-def all_of(*checks: _Check) -> _Check:
+def all_of(*checks: _Check, allow_empty: bool = False) -> _Check:
     """
     Combine checks into one that passes only if all of them do.
 
     The result is async if any check is async, and then needs {py:func}`check_async`.
 
     :param checks: Zero-argument callables to run in order.
+    :param allow_empty: Whether to accept no checks, making a check that always passes.
     :returns: A check raising the first failure.
+    :raises NoChecksError: If given no checks, unless `allow_empty` is set.
     """
+    if not checks and not allow_empty:
+        raise NoChecksError("all_of")
     return _combined(checks, "all")
 
 

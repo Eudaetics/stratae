@@ -7,7 +7,15 @@ from unittest.mock import AsyncMock, Mock, call
 
 import pytest
 
-from stratae.checks import CheckMode, CheckResultError, all_of, any_of, check, check_async
+from stratae.checks import (
+    CheckMode,
+    CheckResultError,
+    NoChecksError,
+    all_of,
+    any_of,
+    check,
+    check_async,
+)
 
 
 def _passing[M: Mock](mock: M, *children: str) -> M:
@@ -643,26 +651,50 @@ async def test_check_async_any_mode_without_checks_passes():
     await check_async(mode="any")
 
 
-def test_any_of_without_checks_passes():
+def test_any_of_refuses_no_checks():
     """
-    `any_of` with no checks passes: "any" only fails if every check raises.
+    `any_of` refuses to combine no checks, since the result would always pass.
 
     Given: No checks, as when an empty tuple is spread into the call.
-    When: The group `any_of` builds is run through `check`.
-    Then: It passes.
+    When: `any_of` is called.
+    Then: It raises NoChecksError, naming itself and the flag that allows it.
     """
-    check(any_of())
+    with pytest.raises(NoChecksError, match=r"any_of\(\) was given no checks.*allow_empty=True"):
+        any_of()
 
 
-def test_all_of_without_checks_passes():
+def test_all_of_refuses_no_checks():
     """
-    `all_of` with no checks passes: all of no checks is vacuously true.
+    `all_of` refuses to combine no checks, since the result would always pass.
+
+    Given: No checks, as when an empty tuple is spread into the call.
+    When: `all_of` is called.
+    Then: It raises NoChecksError, naming itself and the flag that allows it.
+    """
+    with pytest.raises(NoChecksError, match=r"all_of\(\) was given no checks.*allow_empty=True"):
+        all_of()
+
+
+def test_any_of_allowed_no_checks_passes():
+    """
+    `any_of` with no checks passes when `allow_empty` is set.
 
     Given: No checks.
-    When: The group `all_of` builds is run through `check`.
+    When: The group `any_of` builds with `allow_empty` is run through `check`.
     Then: It passes.
     """
-    check(all_of())
+    check(any_of(allow_empty=True))
+
+
+def test_all_of_allowed_no_checks_passes():
+    """
+    `all_of` with no checks passes when `allow_empty` is set.
+
+    Given: No checks.
+    When: The group `all_of` builds with `allow_empty` is run through `check`.
+    Then: It passes.
+    """
+    check(all_of(allow_empty=True))
 
 
 _VALUES = pytest.mark.parametrize(
