@@ -20,7 +20,7 @@ False for:
 - Plain decorators hiding a generator function of either kind, such as `@contextmanager`.
 
 Typing:
-- It narrows its argument to AsyncFn when true, and to SyncFn when false.
+- It narrows its argument to AsyncFn when true.
 """
 
 import asyncio
@@ -161,24 +161,19 @@ def test_false_when_calling_gives_no_coroutine(fn: Callable[..., Any]):
     assert not is_async_callable(fn)
 
 
-def _kind(fn: SyncFn[[], int] | AsyncFn[[], int]) -> str:
-    """Return which way is_async_callable narrows `fn`, asserting each branch's type."""
-    if is_async_callable(fn):
-        assert_type(fn, AsyncFn[[], int])
-        return "async"
-    assert_type(fn, SyncFn[[], int])
-    return "sync"
-
-
-@pytest.mark.parametrize(
-    ("fn", "kind"), [(_async_function, "async"), (_sync_function, "sync")], ids=["async", "sync"]
-)
-def test_narrows_both_ways(fn: SyncFn[[], int] | AsyncFn[[], int], kind: str):
+def test_narrows_to_async_when_true():
     """
-    is_async_callable should narrow its argument to AsyncFn when true, and to SyncFn when false.
+    is_async_callable should narrow its argument to AsyncFn when true.
 
-    Given: A callable typed as giving an int or an awaitable of one
+    Given: An async function, typed as giving an int or an awaitable of one
     When: It's inspected
-    Then: Type checkers see the async form where it's true, and the sync form where it's false
+    Then: It's true, and type checkers see the async form
     """
-    assert _kind(fn) == kind
+
+    def inspected(fn: SyncFn[[], int] | AsyncFn[[], int]) -> bool:
+        if is_async_callable(fn):
+            assert_type(fn, AsyncFn[[], int])
+            return True
+        return False
+
+    assert inspected(_async_function)

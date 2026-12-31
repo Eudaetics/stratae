@@ -2,7 +2,7 @@ from abc import abstractmethod
 from collections.abc import Awaitable, Callable, Generator, Hashable
 from contextvars import ContextVar
 from threading import Lock, RLock
-from typing import Any, ClassVar, TypeIs
+from typing import Any, ClassVar, TypeGuard
 from weakref import WeakValueDictionary
 
 from stratae.callables import is_async_callable
@@ -130,7 +130,7 @@ type AnyProvider = SyncProvider[Any] | AsyncProvider[Any]
 """A provider of some dependency, as the registry holds it."""
 
 
-def is_provider(obj: object) -> TypeIs[AnyProvider]:
+def is_provider(obj: object) -> TypeGuard[AnyProvider]:
     """Whether `obj` is a provider, of whatever dependency."""
     return isinstance(obj, (SyncProvider, AsyncProvider))
 

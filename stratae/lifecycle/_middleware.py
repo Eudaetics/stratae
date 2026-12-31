@@ -14,7 +14,7 @@ manager. A generator function is entered as it is, with no check.
 
 import asyncio
 from collections.abc import AsyncGenerator, Callable, Generator
-from typing import Literal, NoReturn, Protocol, TypeIs
+from typing import Literal, NoReturn, Protocol, TypeGuard
 
 from stratae.callables import Gives, call_result
 from stratae.lifecycle._stack import (
@@ -51,7 +51,7 @@ type AsyncLayer[Scope] = tuple[AsyncGeneratorFn[Scope], Literal[True], AsyncExit
 
 def _gives_generator[Scope](
     item: GeneratorFn[Scope] | AsyncGeneratorFn[Scope],
-) -> TypeIs[GeneratorFn[Scope]]:
+) -> TypeGuard[GeneratorFn[Scope]]:
     """
     Whether calling `item` gives a generator, as its code says.
 
@@ -62,7 +62,7 @@ def _gives_generator[Scope](
 
 def _gives_async_generator[Scope](
     item: GeneratorFn[Scope] | AsyncGeneratorFn[Scope],
-) -> TypeIs[AsyncGeneratorFn[Scope]]:
+) -> TypeGuard[AsyncGeneratorFn[Scope]]:
     """
     Whether calling `item` gives an async generator, as its code says.
 

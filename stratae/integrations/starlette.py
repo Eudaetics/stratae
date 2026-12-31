@@ -239,19 +239,16 @@ def _refuse_class_endpoint(endpoint: Callable[..., object]) -> None:
         raise ClassEndpointError(endpoint)
 
 
-def _as_async(
-    endpoint: SyncFn[[Request], Response] | AsyncFn[[Request], Response],
-) -> Callable[[Request], Awaitable[Response]]:
+def _in_threadpool[Result](
+    endpoint: Callable[[Request], Result],
+) -> Callable[[Request], Awaitable[Result]]:
     """
-    Return `endpoint` if async, otherwise a coroutine running it in Starlette's threadpool.
+    Return a coroutine function running a sync `endpoint` in Starlette's threadpool.
 
     The threadpool copies the context, so scopes stay visible to the endpoint.
     """
-    _refuse_class_endpoint(endpoint)
-    if is_async_callable(endpoint):
-        return endpoint
 
-    async def run_sync(request: Request) -> Response:
+    async def run_sync(request: Request) -> Result:
         return await run_in_threadpool(endpoint, request)
 
     return run_sync
@@ -280,7 +277,8 @@ def scoped_route(scope: AsyncScope, *, handler: AsyncScope | None = None) -> typ
             endpoint: SyncFn[[Request], Response] | AsyncFn[[Request], Response],
             **kwargs: Any,
         ) -> None:
-            call = _as_async(endpoint)
+            _refuse_class_endpoint(endpoint)
+            call = endpoint if is_async_callable(endpoint) else _in_threadpool(endpoint)
             if handler_scope is not None:
                 call = within(handler_scope, call)
             super().__init__(path, wraps(endpoint)(recording_errors(call)), **kwargs)
