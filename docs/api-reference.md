@@ -209,25 +209,6 @@ False
 
 {doc}`Full reference <apidocs/stratae.callables/stratae.callables>`
 
-### Kind
-
-Whether something awaits the calls it runs, as a value of facts. `SYNC` doesn't await, and `ASYNC` does. Scopes pick what differs between the two by rules from a kind's facts.
-
-````{example} Choosing by a kind's facts
-```{code-block} python
-from stratae.kind import ASYNC, SYNC
-
-print(SYNC.awaits)
-print(ASYNC.awaits)
-```
-```{output}
-False
-True
-```
-````
-
-{doc}`Full reference <apidocs/stratae.kind/stratae.kind>`
-
 ### Integrations
 
 Bridges between Stratae and third-party tools. FastAPI and Starlette get lifecycle-scoped routes.
@@ -241,7 +222,6 @@ depends <apidocs/stratae.depends/stratae.depends>
 lifecycle <apidocs/stratae.lifecycle/stratae.lifecycle>
 checks <apidocs/stratae.checks/stratae.checks>
 callables <apidocs/stratae.callables/stratae.callables>
-kind <apidocs/stratae.kind/stratae.kind>
 context <apidocs/stratae.context/stratae.context>
 integrations <apidocs/stratae.integrations/stratae.integrations>
 ```

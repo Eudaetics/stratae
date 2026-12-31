@@ -8,15 +8,14 @@ How it's wrapped is chosen once, when it's decorated, from what calling it gives
 {py:func}`call_result <stratae.callables.call_result>` tells it. A value is cached as it is, and a
 coroutine's result is cached once it's awaited. A generator of either kind is entered, and the
 value it yields is cached. A function whose decorator hides one giving something else checks
-what each miss returns. Both scopes choose the same way. A sync scope can't await, so it
-refuses a coroutine or an async generator.
+what each miss returns. A sync scope can't await, so it refuses a coroutine or an
+async generator.
 """
 
 from collections.abc import AsyncGenerator, Awaitable, Callable, Generator, Hashable
 from typing import overload
 
 from stratae.callables import Gives, call_result
-from stratae.kind import ASYNC, SYNC, Kind
 from stratae.lifecycle._slots import SlotStore
 from stratae.lifecycle._wrappers import (
     Cached,
@@ -36,31 +35,6 @@ _WRAPPERS: dict[Gives, Callable[..., Cached[..., object, object]]] = {
     Gives.ASYNC_GENERATOR: create_async_generator_wrapper,
 }
 """The wrapper for a callable known to give each kind of thing."""
-
-
-def _wrap[**P](
-    func: Callable[P, object],
-    store: SlotStore,
-    cache_key: Callable[..., Hashable] | None,
-    ignore_params: bool,
-    kind: Kind,
-) -> Cached[P, object, object]:
-    """
-    Wrap `func` for its scope, from what calling it gives.
-
-    :param kind: The scope's {py:class}`Kind <stratae.kind.Kind>`. One that awaits caches
-        coroutines and async generators too.
-    :raises AsyncInSyncScopeError: If `func` gives a coroutine or an async generator, and the
-        scope's kind doesn't await.
-    """
-    gives, hidden = call_result(func)
-    if hidden:
-        if gives.awaits and kind.awaits:
-            return create_checked_async_wrapper(func, store, cache_key, ignore_params)
-        return create_checked_sync_wrapper(func, store, cache_key, ignore_params)
-    if gives.awaits and not kind.awaits:
-        raise AsyncInSyncScopeError(func, store.name, gives)
-    return _WRAPPERS[gives](func, store, cache_key, ignore_params)
 
 
 class _CacheDecorator:
@@ -110,7 +84,14 @@ class CacheDecorator(_CacheDecorator):
             generator.
         :raises UnreadableSignatureError: If `func`'s signature can't be read.
         """
-        return _wrap(func, self._store, self._cache_key, self._ignore_params, SYNC)
+        gives, hidden = call_result(func)
+        if hidden:
+            return create_checked_sync_wrapper(
+                func, self._store, self._cache_key, self._ignore_params
+            )
+        if gives.awaits:
+            raise AsyncInSyncScopeError(func, self._store.name, gives)
+        return _WRAPPERS[gives](func, self._store, self._cache_key, self._ignore_params)
 
 
 class AsyncCacheDecorator(_CacheDecorator):
@@ -148,4 +129,8 @@ class AsyncCacheDecorator(_CacheDecorator):
             hides a function that does.
         :raises UnreadableSignatureError: If `func`'s signature can't be read.
         """
-        return _wrap(func, self._store, self._cache_key, self._ignore_params, ASYNC)
+        gives, hidden = call_result(func)
+        if hidden:
+            checked = create_checked_async_wrapper if gives.awaits else create_checked_sync_wrapper
+            return checked(func, self._store, self._cache_key, self._ignore_params)
+        return _WRAPPERS[gives](func, self._store, self._cache_key, self._ignore_params)
