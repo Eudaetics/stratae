@@ -358,16 +358,14 @@ The request scope closes once the response has been sent, with the error the req
 Each integration is a module of `stratae.integrations`, installed with the extra of the same name:
 
 - **`fastapi`** and **`starlette`**: route classes that open a scope around each request. Starlette's also cover WebSocket connections.
-- **`rabbitmq`**: a publisher and a consumer for RabbitMQ, with per-route routing keys, retry queues and dead letters, and reconnecting with backoff.
-- **`opentelemetry`**: tracing middleware for any bus or adapter, following OpenTelemetry's messaging conventions.
 - **`asgi`**: middleware that gives each request to any ASGI application its own envelope, so events it emits share its correlation id. It needs no extra.
 
 The **`uuid`** extra makes envelope ids faster to create, and can make them time-ordered.
 
-`stratae.events.outbox` writes events to an outbox store in the same transaction as your data, and a relay publishes what committed. `stratae.backoff` holds the backoff values reconnects, retries and the relay's polling share.
+`stratae.events.outbox` writes events to an outbox store in the same transaction as your data, and a relay publishes what committed. `stratae.backoff` holds the backoff values the relay's retries and polling share.
 
 ```bash
-pip install "stratae[rabbitmq,opentelemetry]"
+pip install "stratae[fastapi]"
 ```
 
 ## Contributing

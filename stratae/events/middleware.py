@@ -36,7 +36,7 @@ the call {py:meth}`PublishCall.with_headers` returns. Handle middleware reads th
 passed to the handlers of the same emit. Names are text. Values are whatever the transport
 carries: a direct bus passes any value on as it is, and a broker adapter refuses one its
 transport can't hold when the message is sent. The envelope's headers are the bus's own, and
-so are any the route's adapter sets itself, such as RabbitMQ's attempt count. Adding one
+so are any the route's adapter sets itself, such as an attempt count. Adding one
 raises `ValueError` once the middleware returns, and the message isn't sent.
 
 ````{example} Tracing every request a bus handles
@@ -151,10 +151,9 @@ class PublishCall(NamedTuple):
     """The event being emitted."""
     config: Any
     """
-    Where the adapter publishes the call, as the adapter describes it. On RabbitMQ, it's a
-    {py:class}`RabbitMQPublish <stratae.integrations.rabbitmq.config.RabbitMQPublish>`: the
-    event's route, and the message's routing key. On the outbox, it's the route's
-    {py:class}`OutboxConfig <stratae.events.outbox.OutboxConfig>`. It's `None` on a direct bus.
+    Where the adapter publishes the call, as the adapter describes it. On the outbox, it's the
+    route's {py:class}`OutboxConfig <stratae.events.outbox.OutboxConfig>`. It's `None` on a
+    direct bus.
     """
     payload: Any
     """The payload being emitted."""

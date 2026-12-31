@@ -10,9 +10,9 @@ Stratae aims for easy, but optimizes for *simple*[^simple-made-easy]: components
 
 `stratae.lifecycle` is lifecycle management. Scope caching and cleanup to a unit of work so that a resource opens once per scope and tears down automatically when the scope ends.
 
-`stratae.events` is event definitions. Define pub/sub and request/reply messages independent of whatever bus eventually delivers them or whatever handler answers them. The same event definition works whether you bind it to an in-process `DirectBus` today or a distributed broker like RabbitMQ later. Growing from one to the other only requires updating to the new adapter's configurations, not rewriting the event definition, call sites, or the code inside the handler.
+`stratae.events` is event definitions. Define pub/sub and request/reply messages independent of whatever bus eventually delivers them or whatever handler answers them. The same event definition works whether you bind it to an in-process `DirectBus` today or your own adapter for a distributed broker later. Growing from one to the other only requires the new adapter's configuration, not rewriting the event definition, call sites, or the code inside the handler.
 
-A handful of supporting modules solve smaller, adjacent problems. `stratae.context` gives you scoped values usable directly as DI providers. `stratae.checks` runs declarative preconditions. `stratae.integrations` is what makes that growth path real. RabbitMQ turns the same events into a distributed bus. FastAPI and Starlette scope lifecycles to actual requests.
+A handful of supporting modules solve smaller, adjacent problems. `stratae.context` gives you scoped values usable directly as DI providers. `stratae.checks` runs declarative preconditions. `stratae.integrations` connects them to web frameworks. FastAPI and Starlette scope lifecycles to actual requests.
 
 ## Design philosophy
 

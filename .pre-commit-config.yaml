@@ -27,9 +27,7 @@ repos:
     hooks:
       - id: pyright
         additional_dependencies:
-          - aiormq
           - fastapi
-          - opentelemetry-api
           - starlette
           - uuid-utils
         exclude: ^tests/|^docs|conftest.py

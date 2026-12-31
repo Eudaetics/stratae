@@ -117,8 +117,6 @@ Standalone, no dependency on the core three or on each other:
 - [FastAPI](../apidocs/stratae.integrations/stratae.integrations.fastapi) — `scoped_route` builds an `APIRoute` subclass that activates an `AsyncScope` around each request.
 - [Starlette](../apidocs/stratae.integrations/stratae.integrations.starlette) — the same `scoped_route` pattern, built on Starlette's `Route`.
 - [ASGI](../apidocs/stratae.integrations/stratae.integrations.asgi) — `EnvelopeMiddleware` gives each request its own `Envelope`, so the events it emits share one correlation id. It works with any ASGI app.
-- [RabbitMQ](../apidocs/stratae.integrations/stratae.integrations.rabbitmq) implements `stratae.events`' bus protocols over AMQP. It takes a serializer and a deserializer, such as msgspec's `json.encode` and `json.decode`.
-- [OpenTelemetry](../apidocs/stratae.integrations/stratae.integrations.opentelemetry) — `tracing` is bus middleware that traces each emit and handler call. One trace follows an event from its request, through the broker or the outbox, into its handler.
 
 ## Looking for something specific?
 
@@ -134,10 +132,6 @@ Use [Checks](checks.md)'s `require` decorator, or a check as a Dependency Inject
 
 :::{dropdown} I need to trigger several side effects (an email, a cache invalidation, an analytics event) without hard-coding them together.
 Use [Events](../apidocs/stratae.events/stratae.events)'s `PubSub` dispatch pattern: define the event once, then register each side effect as an independent handler.
-:::
-
-:::{dropdown} I need a real broker in production, but an in-memory stand-in locally.
-[Events](../apidocs/stratae.events/stratae.events) buses are swappable by design. Bind to `DirectBus` locally or in tests, and to [RabbitMQ](../apidocs/stratae.integrations/stratae.integrations.rabbitmq) in production, with no change to the event definitions or handlers.
 :::
 
 :::{dropdown} I need an event published only if my transaction commits.

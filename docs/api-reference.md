@@ -274,7 +274,7 @@ True
 
 ### Backoff
 
-How long to wait after each failure, as a value. `delay(n)` is the wait after the nth failure in a row, or `None` once there are no retries left. A backoff holds no progress of its own, so whatever retries keeps the count. The outbox relay and the RabbitMQ adapters each take one. `Exponential` never runs out, and `Limited` gives any backoff a number of retries.
+How long to wait after each failure, as a value. `delay(n)` is the wait after the nth failure in a row, or `None` once there are no retries left. A backoff holds no progress of its own, so whatever retries keeps the count. The outbox relay takes one for its retries and one for its polling. `Exponential` never runs out, and `Limited` gives any backoff a number of retries.
 
 ````{example} Retrying after 30 seconds, doubling to an hour, then giving up
 ```{code-block} python
@@ -292,64 +292,7 @@ print(retry.delay(1), retry.delay(9), retry.delay(10))
 
 ### Integrations
 
-Bridges between Stratae and third-party tools. FastAPI and Starlette get lifecycle-scoped routes. RabbitMQ gets async publish and consume adapters. OpenTelemetry traces emits and handlers across them.
-
-````{example} Publishing a msgspec.Struct event to RabbitMQ, then consuming it back
-<!--- skip: next -->
-```{code-block} python
-import asyncio
-import msgspec
-from stratae.events import PubSub
-from stratae.integrations.rabbitmq import (
-    RabbitMQConfig,
-    RabbitMQConsumeConfig,
-    RabbitMQConsumer,
-    RabbitMQPublisher,
-)
-
-class OrderPlaced(msgspec.Struct):
-    order_id: int
-
-order_placed_event = PubSub(OrderPlaced)
-
-consumer = RabbitMQConsumer(
-    "amqp://guest:guest@localhost/", deserializer=msgspec.json.decode
-)
-
-@consumer.handle(
-    order_placed_event,
-    config=RabbitMQConsumeConfig(
-        exchange="events",
-        binding_key="order.placed",
-        exchange_type="topic",
-        exchange_durable=True,
-    ),
-)
-def on_order_placed(order: OrderPlaced) -> None:
-    print(f"received order {order.order_id}")
-
-async def main() -> None:
-    async with (
-        consumer,
-        RabbitMQPublisher(
-            "amqp://guest:guest@localhost/", serializer=msgspec.json.encode
-        ) as publisher,
-    ):
-        place_order = publisher.bind(
-            order_placed_event,
-            factory=OrderPlaced,
-            config=RabbitMQConfig("events", "order.placed"),
-        )
-        await place_order(order_id=42)
-
-        await asyncio.sleep(0.05)
-
-asyncio.run(main())
-```
-```{output}
-received order 42
-```
-````
+Bridges between Stratae and third-party tools. FastAPI and Starlette get lifecycle-scoped routes. Any ASGI application can open an envelope around each request.
 
 {doc}`Full reference <apidocs/stratae.integrations/stratae.integrations>`
 

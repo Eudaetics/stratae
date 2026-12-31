@@ -11,7 +11,7 @@ filter. Lifespan events pass through untouched.
 A request that sends a valid UUID in the correlation id header joins that chain. The header
 is the correlation-id name of the middleware's
 {py:class}`EnvelopeFactory <stratae.events.envelope.EnvelopeFactory>` `headers`, the same one
-Stratae's broker adapters send with that config: `x-correlation-id` by default. So a service
+the outbox's relay requires of its publisher: `x-correlation-id` by default. So a service
 that gives its buses and its middleware one `EnvelopeFactory` uses one name over HTTP and
 messages. A missing, malformed or non-UUID value starts a new chain, and never fails the
 request. Only the correlation id is taken from the caller: each request gets a new message id,

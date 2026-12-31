@@ -104,10 +104,9 @@ class EmitCallable[Event, Payload, HookType, Result](Protocol):
 
     It's typed by the event it takes, its payload, the hooks it takes and what it returns.
     Binding an event to it checks the emitter takes that event. So an emitter for
-    PubSub events only, such as a RabbitMQ publisher's
-    {py:meth}`emit <stratae.integrations.rabbitmq.publisher.RabbitMQPublisher.emit>`, binds
-    PubSub events and refuses a request.
-    Its event and payload are positional, so they can have any names.
+    PubSub events only, such as an outbox producer's
+    {py:meth}`emit <stratae.events.outbox.OutboxProducer.emit>`, binds PubSub events and
+    refuses a request. Its event and payload are positional, so they can have any names.
     """
 
     def __call__(
@@ -163,8 +162,7 @@ class PubSubProducer(Protocol):
     a PubSub event, so the pattern is matched by its class.
 
     Every {py:class}`Producer` matches it too, since a `Producer` emits any event.
-    {py:class}`RabbitMQPublisher <stratae.integrations.rabbitmq.publisher.RabbitMQPublisher>` and
-    {py:class}`OutboxProducer <stratae.events.outbox.OutboxProducer>` match only this one.
+    {py:class}`OutboxProducer <stratae.events.outbox.OutboxProducer>` matches only this one.
     """
 
     def emit[Payload](
@@ -191,10 +189,8 @@ class AsyncPubSubProducer(Protocol):
 
     Its `emit` returns an awaitable, so code typed by it can await each emit. A sync producer,
     such as {py:class}`DirectBus <stratae.events.direct.DirectBus>`, doesn't match it.
-    {py:class}`AsyncDirectBus <stratae.events.direct.AsyncDirectBus>`,
-    {py:class}`OutboxProducer <stratae.events.outbox.OutboxProducer>` and
-    {py:class}`RabbitMQPublisher <stratae.integrations.rabbitmq.publisher.RabbitMQPublisher>`
-    do.
+    {py:class}`AsyncDirectBus <stratae.events.direct.AsyncDirectBus>` and
+    {py:class}`OutboxProducer <stratae.events.outbox.OutboxProducer>` do.
     """
 
     def emit[Payload](
@@ -238,7 +234,7 @@ class Addressed(Protocol):
     """
     Structural protocol for a routing config that can address each message from its payload.
 
-    A RabbitMQ config whose routing key is a function of the payload is one. The outbox records
+    A config whose routing key is a function of the payload is one. The outbox records
     each message's address when it writes it, since the relay only has the encoded body, and
     passes it back with the body as an {py:class}`Encoded` payload.
     """
@@ -288,8 +284,8 @@ class Serializing(Protocol):
     """
     Structural protocol for a routing config that can carry its own serializer.
 
-    A RabbitMQ config is one. The outbox encodes each payload when it writes it, on the
-    publisher's behalf. So it uses the serializer of the route's config, if it has one.
+    The outbox encodes each payload when it writes it, on the publisher's behalf. So
+    it uses the serializer of the route's config, if it has one.
     """
 
     @property
@@ -303,9 +299,9 @@ class Reserving(Protocol):
     """
     Structural protocol for a routing config whose adapter sets headers of its own.
 
-    A RabbitMQ config is one: its adapter sets the attempt count and failure of a message it
-    retries. An emit on the route can't be given those headers, or have them added. The outbox
-    refuses them too, for a route relayed to that adapter, when it writes the record.
+    For example, an adapter that retries messages may set each one's attempt count and failure.
+    An emit on the route can't be given those headers, or have them added. The outbox refuses
+    them too, for a route relayed to that adapter, when it writes the record.
     """
 
     @property
@@ -353,7 +349,7 @@ class Deserializer(Protocol):
 
 
 type AttributeValue = str | bool | int | float
-"""A value an observer can record about a destination, as OpenTelemetry attributes take."""
+"""A value an observer can record about a destination."""
 
 _NO_ATTRIBUTES: Mapping[str, AttributeValue] = MappingProxyType({})
 
@@ -363,20 +359,18 @@ class Destination:
     """
     Where a routing config's messages go, or come from, as plain data.
 
-    A config describes itself with one, as {py:class}`Routed` says. The fields follow
-    OpenTelemetry's messaging semantic conventions, but nothing here depends on OpenTelemetry.
+    A config describes itself with one, as {py:class}`Routed` says.
     """
 
     system: str
-    """The messaging system, such as `"rabbitmq"`: `messaging.system`."""
+    """The messaging system, by name."""
     name: str | None = None
     """The destination's name, if it has one: `messaging.destination.name`."""
     anonymous: bool = False
     """Whether the destination was made for one consumer and has no lasting name, such as a
     server-named queue: `messaging.destination.anonymous`."""
     attributes: Mapping[str, AttributeValue] = field(default=_NO_ATTRIBUTES)
-    """Attributes particular to the system, named as the conventions name them, such as
-    `messaging.rabbitmq.destination.routing_key`."""
+    """Attributes particular to the system, such as a routing key."""
 
 
 class Routed(Protocol):
@@ -411,8 +405,7 @@ class Operation:
     """
     What a publish config does with each message, as plain data.
 
-    A config describes itself with one, as {py:class}`Operating` says. The fields follow
-    OpenTelemetry's messaging semantic conventions, but nothing here depends on OpenTelemetry.
+    A config describes itself with one, as {py:class}`Operating` says.
     """
 
     name: str

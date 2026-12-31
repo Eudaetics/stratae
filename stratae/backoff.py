@@ -5,11 +5,11 @@ A {py:class}`Backoff` is a rule: `delay(n)` is the wait after the nth failure in
 `None` once there are no retries left. The same `n` always gives the same delay, so a backoff
 holds no progress of its own. Whatever retries keeps the count of failures, in one place, and
 asks for the next delay. What running out means is that caller's decision. The outbox relay
-parks the record. A RabbitMQ failure policy dead-letters or drops the message.
+parks the record.
 
 Some callers need to know more. An {py:class}`Endless` backoff never runs out, as the outbox
-relay's polling needs. A {py:class}`Finite` one lists every delay it gives, as a RabbitMQ
-failure policy needs, since each delay names a retry queue.
+relay's polling needs. A {py:class}`Finite` one lists every delay it gives, for a caller that
+sets something up for each, such as a retry queue.
 
 {py:class}`Exponential` multiplies the delay by `factor` after each failure, up to `cap`, and
 never runs out. {py:class}`Limited` gives an endless backoff a number of retries.
