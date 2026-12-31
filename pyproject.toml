@@ -76,8 +76,8 @@ lint.select = [
     "RUF029", # preview: async functions that never await
     "ANN201", "ANN202", "ANN204",
 ]
-# Not BLE: isolating failures raised by user code (handlers, hooks, checks, resources) is
-# the library's job, so its catch-alls are deliberate.
+# Not BLE: isolating failures raised by user code (checks, resources) is the library's job,
+# so its catch-alls are deliberate.
 lint.ignore = ["D203", "D212", "B008"]
 lint.preview = true
 lint.explicit-preview-rules = true
